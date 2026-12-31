@@ -7,7 +7,7 @@ const SPORT = {
 };
 const CORE = ['swim','bike','run','strength'];
 const STATUS = {geplant:'Geplant',abgeschlossen:'Abgeschlossen',teilweise:'Teilweise',ausgefallen:'Ausgefallen',verschoben:'Verschoben'};
-const VIEWS = [['uebersicht','Übersicht'],['strategie','Strategie'],['kalender','Kalender'],['heute','Heute'],['ausdauer','Ausdauer'],['schwimmen','Schwimmen'],['kraft','Kraft'],['historie','Historie'],['analyse','Analyse'],['regeneration','Regeneration'],['ernaehrung','Ernährung'],['prognose','Prognose'],['log','Coaching-Log'],['einstellungen','Einstellungen']];
+const VIEWS = [['uebersicht','Übersicht'],['strategie','Strategie'],['kalender','Kalender'],['essen','Essen'],['heute','Heute'],['ausdauer','Ausdauer'],['schwimmen','Schwimmen'],['kraft','Kraft'],['historie','Historie'],['analyse','Analyse'],['regeneration','Regeneration'],['ernaehrung','Ernährung'],['prognose','Prognose'],['log','Coaching-Log'],['einstellungen','Einstellungen']];
 const WD = ['Mo','Di','Mi','Do','Fr','Sa','So'];
 const WDL = ['Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag','Sonntag'];
 const MON = ['Jan.','Feb.','März','Apr.','Mai','Juni','Juli','Aug.','Sep.','Okt.','Nov.','Dez.'];
@@ -16,7 +16,7 @@ const MONL = ['Januar','Februar','März','April','Mai','Juni','Juli','August','S
 /* ---------- Zustand ---------- */
 const S = {
   db:null, dbState:'loading', canWrite:true, err:null,
-  sessions:new Map(), garmin:new Map(), meta:new Map(), feedback:new Map(), changes:[], nutrition:new Map(), body:new Map(), nut:{day:null},
+  sessions:new Map(), garmin:new Map(), meta:new Map(), feedback:new Map(), changes:[], nutrition:new Map(), body:new Map(), nut:{day:null}, chat:[], essen:{panel:null, foto:null, sendet:false, kick:0, ende:true},
   loaded:{}, view:'uebersicht', cal:{mode:'week', anchor:null}, filt:{sport:'all',status:'all'},
   hist:{sport:'all', range:'90'}, open:null, drafts:{}, ex:null, pending:false, busy:{}
 };
@@ -134,25 +134,27 @@ function render(){
   renderNav();
   CH = [];
   const v = S.view;
-  const fn = {uebersicht:vOverview, strategie:vStrategy, kalender:vCalendar, heute:vToday, ausdauer:vEndurance, schwimmen:vSwim, kraft:vStrength, historie:vHistory, analyse:vAnalysis, regeneration:vRecovery, ernaehrung:vNutrition, prognose:vForecast, log:vLog, einstellungen:vSettings}[v] || vOverview;
+  const fn = {uebersicht:vOverview, strategie:vStrategy, kalender:vCalendar, essen:vEssen, heute:vToday, ausdauer:vEndurance, schwimmen:vSwim, kraft:vStrength, historie:vHistory, analyse:vAnalysis, regeneration:vRecovery, ernaehrung:vNutrition, prognose:vForecast, log:vLog, einstellungen:vSettings}[v] || vOverview;
   let html;
   try{ html = S.dbState==='none' ? vSetup() : banner() + fn(); }catch(e){ console.error(e); html = `<div class="empty">Diese Ansicht konnte nicht geladen werden (${esc(e.message)}).</div>`; }
+  const unten = v==='essen' && (S.essen.ende || window.innerHeight + window.scrollY > document.documentElement.scrollHeight - 140);
   $('#view').innerHTML = html;
+  chatRahmen(unten);
   paintCharts();
   renderOverlay();
   const rf = $('#railfoot');
   if(rf){ const sn = snap(); rf.innerHTML = S.dbState==='ok' ? `${esc(syncText())}<br>Garmin-Stand: ${sn?.live_at ? esc(fmtTs(sn.live_at)) : '–'}` : 'Nicht verbunden'; }
 }
 const VL = Object.fromEntries(VIEWS);
-const NAV = [['',['uebersicht','heute','kalender','strategie']],['Training',['ausdauer','schwimmen','kraft']],['Körper',['regeneration','ernaehrung']],['Auswertung',['historie','analyse','prognose','log']],['App',['einstellungen']]];
-const TABS = [['uebersicht','Start','<path d="M6 21V4"/><path d="M6 5h12l-2.6 3.5L18 12H6"/>'],['heute','Heute','<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>'],['kalender','Kalender','<rect x="4" y="5.5" width="16" height="14" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>'],['kraft','Kraft','<path d="M7 12h10M6.5 7.5v9M17.5 7.5v9M3.5 9.5v5M20.5 9.5v5"/>']];
+const NAV = [['',['uebersicht','essen','heute','kalender','strategie']],['Training',['ausdauer','schwimmen','kraft']],['Körper',['regeneration','ernaehrung']],['Auswertung',['historie','analyse','prognose','log']],['App',['einstellungen']]];
+const TABS = [['uebersicht','Start','<path d="M6 21V4"/><path d="M6 5h12l-2.6 3.5L18 12H6"/>'],['essen','Essen','<path d="M6.5 4v5.2a2.6 2.6 0 0 0 5.2 0V4M9.1 4v16"/><path d="M17.5 20v-6.8c-1.8 0-2.7-1.2-2.7-3.6 0-2.9 1-4.9 2.7-5.6z"/>'],['kalender','Kalender','<rect x="4" y="5.5" width="16" height="14" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>'],['kraft','Kraft','<path d="M7 12h10M6.5 7.5v9M17.5 7.5v9M3.5 9.5v5M20.5 9.5v5"/>']];
 function navGroups(more){
   return NAV.map(([g,ks]) => `<div class="${more?'more-g':'nav-g'}">${g?`<span class="eyebrow">${g}</span>`:''}${more?'<div class="more-l">':''}${ks.map(k => `<a href="#${k}" ${more?'data-act="moreclose"':''} ${S.view===k?'aria-current="page"':''}>${VL[k]}</a>`).join('')}${more?'</div>':''}</div>`).join('');
 }
 function renderNav(){
   $('#nav').innerHTML = navGroups(false);
   const inTab = TABS.some(t => t[0]===S.view);
-  $('#tabbar').innerHTML = TABS.map(([k,l,ic]) => `<a href="#${k}" data-act="moreclose" ${S.view===k&&!S.more?'aria-current="page"':''}><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true">${ic}</svg></span>${l}</a>`).join('')
+  $('#tabbar').innerHTML = TABS.map(([k,l,ic]) => `<a href="#${k}" data-act="moreclose" ${S.view===k&&!S.more?'aria-current="page"':''}><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true">${ic}</svg>${k==='essen'&&chatNeu()?'<i class="dot-neu" aria-label="neue Antwort"></i>':''}</span>${l}</a>`).join('')
     + `<button type="button" data-act="more" aria-expanded="${S.more?'true':'false'}" class="${S.more||!inTab?'on':''}"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="4.5" width="6" height="6" rx="1.5"/><rect x="13.5" y="4.5" width="6" height="6" rx="1.5"/><rect x="4.5" y="13.5" width="6" height="6" rx="1.5"/><rect x="13.5" y="13.5" width="6" height="6" rx="1.5"/></svg></span>${inTab||S.more?'Mehr':esc(VL[S.view]||'Mehr')}</button>`;
   $('#more').innerHTML = S.more ? `<div class="more-scrim" data-act="moreclose"><div class="more-sheet" role="dialog" aria-label="Alle Bereiche">${navGroups(true)}</div></div>` : '';
 }
@@ -711,7 +713,7 @@ function vNutrition(){
   const cutActive = d >= cfg.cut.start && cfg.phase === 'cut';
   return `<div class="head"><div><div class="eyebrow">Ernährung & Körper</div><h1>Ernährung</h1><div class="sub">Phase: ${esc(cfg.phase_label)}${cutActive ? '' : ` · Cut ab ${esc(fmtDate(cfg.cut.start))} geplant`}</div></div>
     <div class="row" style="gap:4px"><button class="btn sm" data-act="nutday" data-v="-1" aria-label="Vortag">‹</button><button class="btn sm" data-act="nutday" data-v="0">Heute</button><button class="btn sm" data-act="nutday" data-v="1" aria-label="Folgetag" ${d>=t?'disabled':''}>›</button></div></div>
-  <div class="note" style="font-size:.88rem">Foto vom Essen? Schick es im Chat, ich schätze die Werte und trage sie hier ein (Kennzeichnung ${src('k','Coach-Schätzung')}). Schätzungen von Fotos liegen oft ±20 % daneben, Packungsangaben sind genauer.</div>
+  <div class="note" style="font-size:.88rem">Foto oder Text statt Zahlen? Schreib es unter <a href="#essen">Essen</a>, dort schätzt Claude die Werte (Kennzeichnung ${src('k','Coach-Schätzung')}). Schätzungen von Fotos liegen oft ±20 % daneben, Packungsangaben sind genauer.</div>
   <div class="grid g2">
     <section class="card stack"><div class="card-head"><h3>${esc(fmtDate(d, true))}</h3>${src('c')}</div>
       ${tg.key ? `<div class="stack" style="gap:6px"><div class="seg" role="group" aria-label="Trainingstag">${DT_ORDER.filter(x => cfg.day_types[x]).map(x => `<button data-act="nutdt" data-v="${x}" aria-pressed="${tg.key===x}">${esc(cfg.day_types[x].label||x)}</button>`).join('')}</div>
@@ -743,12 +745,12 @@ function vNutrition(){
     </section>
   </div>
   <div class="grid g2">
-    <section class="card stack"><div class="card-head"><h3>Gewicht (einmal pro Woche)</h3>${src('m')}</div>
-      <div class="muted" style="font-size:.85rem">Am besten montags morgens, nüchtern, nach dem Toilettengang. Ein Wert pro Woche reicht: Tagesschwankungen von 1–2 kg sind Wasser, kein Fett.</div>
+    <section class="card stack"><div class="card-head"><h3>Gewicht</h3>${src('m')}</div>
+      <div class="muted" style="font-size:.85rem">Morgens, nüchtern, nach dem Toilettengang. Gezählt wird der Wochenschnitt: Schwankungen von 1–2 kg am Tag sind Wasser, kein Fett.</div>
       <div class="grid g3" style="gap:8px">
-        <label class="stack" style="gap:4px"><span class="muted" style="font-size:.84rem">Gewicht kg</span><input type="number" step="0.1" inputmode="decimal" data-draft="${k}kg" value="${esc(draftVal(k+'kg', cur?.kg ?? ''))}"></label>
-        <label class="stack" style="gap:4px"><span class="muted" style="font-size:.84rem">Körperfett % (optional)</span><input type="number" step="0.1" inputmode="decimal" data-draft="${k}kfa" value="${esc(draftVal(k+'kfa', cur?.kfa ?? ''))}"></label>
-        <div class="stack" style="gap:4px;justify-content:flex-end"><button class="btn pri" data-act="nutweight">Für diese Woche speichern</button></div>
+        <label class="stack" style="gap:4px"><span class="muted" style="font-size:.84rem">Gewicht heute kg</span><input type="text" inputmode="decimal" data-draft="${k}kg" value="${esc(draftVal(k+'kg', ''))}" placeholder="${esc(nf(nutDay(t).weight_kg ?? cur?.kg, 1))}"></label>
+        <label class="stack" style="gap:4px"><span class="muted" style="font-size:.84rem">Körperfett % (optional)</span><input type="text" inputmode="decimal" data-draft="${k}kfa" value="${esc(draftVal(k+'kfa', ''))}" placeholder="${esc(cur?.kfa ?? '–')}"></label>
+        <div class="stack" style="gap:4px;justify-content:flex-end"><button class="btn pri" data-act="nutweight">Speichern</button></div>
       </div>
       ${pts.length >= 2 ? lineChart(pts, {color:'var(--fg)', yLabel:'Gewicht (kg)', invert:false, dig:1, fmt:v => nf(v,1)+' kg'}) : `<div class="empty">Startwert ${nf(cfg.start.kg,1)} kg vom ${esc(fmtDate(cfg.start.date))}, der Verlauf erscheint ab dem ersten Wochenwert.</div>`}
     </section>
@@ -767,34 +769,152 @@ function vNutrition(){
     <div class="faint" style="font-size:.8rem">Keine Medikamente, keine Diagnose. Bei Vorerkrankungen oder Dauermedikation vorher ärztlich abklären. Vitamin D und Eisen nur nach Blutwert dosieren.</div>
   </section>`;
 }
-async function nutWrite(d, mut, msg){
+async function nutEdit(d, ops, msg){
   if(!guardWrite()) return false;
-  const cur = JSON.parse(JSON.stringify(nutDay(d)));
-  cur.meals = cur.meals || []; cur.supps = cur.supps || {};
-  mut(cur); cur.date = d; cur.updated_at = nowIso();
-  try{ await enqueue('nutrition/n-'+d, () => S.db.doc('nutrition/n-'+d).set(cur)); if(msg) toast(msg); return true; }catch(e){ toast(errText(e)); return false; }
+  const data = {base:{date:d, meals:[], supps:{}}, ...ops, merge:{...(ops.merge||{}), updated_at:nowIso()}};
+  try{ await enqueue('nutrition/n-'+d, () => S.db.doc('nutrition/n-'+d).edit(data)); if(msg) toast(msg); return true; }catch(e){ toast(errText(e)); return false; }
 }
+const toNum = v => v===''||v==null ? null : Number(String(v).replace(',','.'));
+const clock = () => { const n = new Date(); return `${pad(n.getHours())}:${pad(n.getMinutes())}`; };
 async function nutAdd(){
   const d = S.nut.day || today(), k = 'nut|';
-  const num = v => v===''||v==null ? null : Number(String(v).replace(',','.'));
-  const name = (S.drafts[k+'name']||'').trim(); const kcal = num(S.drafts[k+'kcal']);
-  if(!name || kcal==null){ toast('Bitte mindestens Name und kcal eintragen.'); return; }
-  const now = new Date(); const time = d===today() ? `${pad(now.getHours())}:${pad(now.getMinutes())}` : '';
-  const m = {id:uid('m'), name, kcal, p:num(S.drafts[k+'p'])||0, c:num(S.drafts[k+'c'])||0, f:num(S.drafts[k+'f'])||0, time, src:'manuell', ts:nowIso()};
-  if(await nutWrite(d, x => x.meals.push(m), 'Mahlzeit gespeichert')) ['name','kcal','p','c','f'].forEach(f => delete S.drafts[k+f]);
+  const name = (S.drafts[k+'name']||'').trim(); const kcal = toNum(S.drafts[k+'kcal']);
+  if(!name || kcal==null || isNaN(kcal)){ toast('Bitte mindestens Name und kcal eintragen.'); return; }
+  const m = {id:uid('m'), name, kcal, p:toNum(S.drafts[k+'p'])||0, c:toNum(S.drafts[k+'c'])||0, f:toNum(S.drafts[k+'f'])||0, time: d===today() ? clock() : '', src:'manuell', ts:nowIso()};
+  if(await nutEdit(d, {push:{meals:[m]}}, 'Mahlzeit gespeichert')) ['name','kcal','p','c','f'].forEach(f => delete S.drafts[k+f]);
 }
-async function nutDel(id){ const d = S.nut.day || today(); await nutWrite(d, x => { x.meals = x.meals.filter(m => m.id !== id); }, 'Gelöscht'); }
-async function nutSupp(id, on){ const d = S.nut.day || today(); await nutWrite(d, x => { x.supps[id] = on; }); }
+const nutDel = (id, d) => nutEdit(d || S.nut.day || today(), {pull:{meals:[id]}}, 'Gelöscht');
+const nutSupp = (id, on) => nutEdit(S.nut.day || today(), {merge:{supps:{[id]:on}}});
+/* Tagesgewicht: Der Wochenwert ist der Schnitt aus den Tageswerten in der Notiz, z. B. „76,8 (28.12.), 77,25 (29.12.)“. */
+function weekWeight(cur, date, kg){
+  const vals = new Map([...String(cur?.note||'').matchAll(/(\d{2,3}(?:,\d+)?) \((\d{1,2})\.(\d{1,2})\.\)/g)].map(m => [`${pad(m[3])}-${pad(m[2])}`, +m[1].replace(',','.')]));
+  vals.set(date.slice(5), kg);
+  const ws = weekStart(date), list = [...Array(7)].map((_,i) => addDays(ws,i)).filter(x => vals.has(x.slice(5))).map(x => [x, vals.get(x.slice(5))]);
+  return {week:ws, kg:Math.round(list.reduce((a,x) => a+x[1], 0)/list.length*10)/10, measured:date, note:list.map(([x,v]) => `${v.toLocaleString('de-DE',{maximumFractionDigits:2})} (${+x.slice(8)}.${+x.slice(5,7)}.)`).join(', ')};
+}
 async function nutWeight(){
   if(!guardWrite()) return;
-  const k = 'nut|', num = v => v===''||v==null ? null : Number(String(v).replace(',','.'));
-  const kg = num(draftVal(k+'kg','')), kfa = num(draftVal(k+'kfa',''));
-  if(kg==null || kg < 40 || kg > 150){ toast('Bitte ein gültiges Gewicht in kg eintragen.'); return; }
-  const ws = weekStart(today());
-  const cur = S.body.get('w-'+ws) || {};
-  const doc = {...cur, week:ws, kg, kfa:kfa ?? cur.kfa ?? null, measured:today(), source:'manuell', updated_at:nowIso()};
-  try{ await enqueue('body/w-'+ws, () => S.db.doc('body/w-'+ws).set(doc)); delete S.drafts[k+'kg']; delete S.drafts[k+'kfa']; toast('Wochengewicht gespeichert'); }catch(e){ toast(errText(e)); }
+  const k = 'nut|', d = today(), kg = toNum(S.drafts[k+'kg']), kfa = toNum(S.drafts[k+'kfa']), id = 'w-'+weekStart(d), cur = S.body.get(id);
+  if(kg==null && kfa!=null && cur){ try{ await enqueue('body/'+id, () => S.db.doc('body/'+id).edit({merge:{kfa, updated_at:nowIso()}})); delete S.drafts[k+'kfa']; toast('Körperfett gespeichert'); }catch(e){ toast(errText(e)); } return; }
+  if(!(kg >= 40 && kg <= 150)){ toast('Bitte ein gültiges Gewicht in kg eintragen.'); return; }
+  const w = weekWeight(cur, d, kg);
+  try{
+    await nutEdit(d, {merge:{weight_kg:kg}});
+    await enqueue('body/'+id, () => S.db.doc('body/'+id).edit({base:{kfa:null}, merge:{...w, ...(kfa!=null?{kfa}:{}), source:'manuell', updated_at:nowIso()}}));
+    delete S.drafts[k+'kg']; delete S.drafts[k+'kfa']; S.essen.panel = null; toast(`${nf(kg,1)} kg gespeichert · Wochenschnitt ${nf(w.kg,1)} kg`); schedule();
+  }catch(e){ toast(errText(e)); }
 }
+
+/* ---------- Essen: Chat, Schnelleintrag, Gewicht ---------- */
+function mdInline(t){ return esc(t).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/(^|\s)\*(\S[^*]*?)\*(?=\s|[.,;:!?)]|$)/g,'$1<i>$2</i>'); }
+function md(t){
+  const out = []; let list = null, table = null;
+  const flush = () => { if(list){ out.push(`<ul>${list.map(x => `<li>${mdInline(x)}</li>`).join('')}</ul>`); list = null; } if(table){ const [h,...b] = table; out.push(`<div class="tbl-wrap"><table><thead><tr>${h.map(c => `<th>${mdInline(c)}</th>`).join('')}</tr></thead><tbody>${b.map(x => `<tr>${x.map(c => `<td>${mdInline(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`); table = null; } };
+  for(const l of String(t||'').split('\n')){
+    const s = l.trim();
+    if(/^\|.*\|$/.test(s)){ if(list) flush(); if(/^\|[\s:|-]+\|$/.test(s)) continue; (table = table||[]).push(s.slice(1,-1).split('|').map(c => c.trim())); continue; }
+    const li = s.match(/^(?:[-*•]|\d+\.)\s+(.*)/); if(li){ if(table) flush(); (list = list||[]).push(li[1]); continue; }
+    flush(); if(s) out.push(`<p>${mdInline(s.replace(/^#+\s*/,''))}</p>`);
+  }
+  flush(); return out.join('');
+}
+const chatOffen = () => { const done = new Set(S.chat.flatMap(m => m.reply_to||[])); return S.chat.filter(m => m.role==='dex' && !done.has(m.id)); };
+const chatNeu = () => { let seen = ''; try{ seen = localStorage.getItem('coach-chat-seen')||''; }catch{} const l = S.chat.filter(m => m.role==='coach').at(-1); return !!l && l.ts > seen; };
+function eatFrequent(){
+  const from = addDays(today(), -45), m = new Map();
+  for(const [id,d] of S.nutrition) if(id.slice(2) >= from) for(const x of d.meals||[]){ const o = m.get(x.name) || {n:0, last:''}; m.set(x.name, {...(id>o.last ? {x, last:id} : {x:o.x, last:o.last}), n:o.n+1}); }
+  return [...m.values()].sort((a,b) => b.n-a.n || (a.last<b.last?1:-1)).slice(0,14).map(o => o.x);
+}
+function chatDone(m){
+  const items = (m.done||[]).map(x => {
+    if(x.art==='gewicht') return `<div class="log"><span class="ck">✓</span><span>Gewicht <b class="num">${nf(x.kg,2).replace(/0$/,'')} kg</b><small>Wochenschnitt ${nf(x.schnitt,1)} kg</small></span></div>`;
+    if(x.art==='merken') return `<div class="log"><span class="ck">✓</span><span>Gemerkt<small>${esc(x.text)}</small></span></div>`;
+    if(x.art==='essen_loeschen') return `<div class="log"><span class="ck">–</span><span>${esc(x.name)}<small>gelöscht</small></span></div>`;
+    if(x.art!=='essen_neu' && x.art!=='essen_aendern') return '';
+    const cur = (nutDay(x.date).meals||[]).find(y => y.id===x.id);
+    return `<div class="log${cur?'':' off'}"><span class="ck">${cur?'✓':'–'}</span><span>${esc((cur||x).name)}<small class="num">${cur?`${nf(cur.kcal,0)} kcal · ${nf(cur.p,0)} g Protein${x.date!==today()?` · ${fmtDate(x.date)}`:''}${x.art==='essen_aendern'?' · geändert':''}`:'nicht mehr eingetragen'}</small></span>${cur?`<button class="btn sm" data-act="eatdel" data-id="${esc(x.id)}" data-d="${esc(x.date)}" aria-label="${esc(cur.name)} entfernen">Entfernen</button>`:''}</div>`;
+  }).join('');
+  const st = m.stand && (m.done||[]).some(x => x.date && x.art!=='gewicht') ? `<div class="stand num">${m.stand.date===ymd(new Date(m.ts))?'Danach':fmtDate(m.stand.date)}: ${nf(m.stand.kcal,0)} von ${nf(m.stand.kcal_ziel,0)} kcal · ${nf(m.stand.p,0)} von ${nf(m.stand.p_ziel,0)} g Protein</div>` : '';
+  return items || st ? `<div class="logs">${items}${st}</div>` : '';
+}
+function eatPanel(){
+  const p = S.essen.panel, t = today();
+  if(p==='schnell'){ const l = eatFrequent(); return `<div class="eat-panel"><div class="eyebrow">Oft gegessen · Tippen trägt sofort ein</div>${l.length ? `<div class="quick">${l.map((m,i) => `<button data-act="eatquick" data-i="${i}"><span>${esc(m.name)}</span><small class="num">${nf(m.kcal,0)} kcal · ${nf(m.p,0)} g</small></button>`).join('')}</div>` : '<div class="muted">Erscheint, sobald du ein paar Tage getrackt hast.</div>'}<a href="#ernaehrung" class="muted" style="font-size:.86rem">Mit genauen Werten eintragen</a></div>`; }
+  if(p==='liste'){ const l = (nutDay(t).meals||[]).slice().sort((a,b) => (a.time||'')<(b.time||'')?-1:1); return `<div class="eat-panel">${l.length ? `<div class="logs">${l.map(m => `<div class="log"><span class="num faint">${esc(m.time||'–')}</span><span>${esc(m.name)}<small class="num">${nf(m.kcal,0)} kcal · ${nf(m.p,0)} P · ${nf(m.c,0)} KH · ${nf(m.f,0)} F</small></span><button class="btn sm" data-act="eatdel" data-id="${esc(m.id)}" data-d="${t}" aria-label="${esc(m.name)} entfernen">Entfernen</button></div>`).join('')}</div>` : '<div class="muted">Heute ist noch nichts eingetragen.</div>'}<a href="#ernaehrung" class="muted" style="font-size:.86rem">Verlauf, Makros und Supplements</a></div>`; }
+  if(p==='gewicht'){ const w = S.body.get('w-'+weekStart(t)), v = S.body.get('w-'+addDays(weekStart(t),-7)); return `<div class="eat-panel"><div class="row" style="flex-wrap:nowrap;align-items:end"><label class="f" style="flex:1">Gewicht heute (kg)<input type="text" inputmode="decimal" data-draft="nut|kg" id="eat-kg" value="${esc(draftVal('nut|kg', ''))}" placeholder="${esc(nf(nutDay(t).weight_kg ?? w?.kg ?? 76, 1))}"></label><button class="btn pri" data-act="nutweight">Speichern</button></div><div class="muted num" style="font-size:.86rem">Schnitt diese Woche <b style="color:var(--fg)">${nf(w?.kg,1)} kg</b> · letzte Woche ${nf(v?.kg,1)} kg</div>${w?.note?`<div class="faint num" style="font-size:.8rem">${esc(w.note)}</div>`:''}</div>`; }
+  return '';
+}
+function vEssen(){
+  if(!loadedAll()) return waitBlock('Essen');
+  const t = today(), s = nutSum(t), g = dayTarget(t), kg = nutDay(t).weight_kg, n = (nutDay(t).meals||[]).length, rest = g.kcal - s.kcal, pr = g.protein - s.p, offen = chatOffen(), seit = offen.length ? (Date.now()-Date.parse(offen[0].ts))/1000 : 0;
+  const tab = (k,l,v) => `<button data-act="eatpanel" data-v="${k}" aria-expanded="${S.essen.panel===k}"><span>${l}</span>${v?`<b class="num">${v}</b>`:''}</button>`;
+  let day = '';
+  const msgs = S.chat.slice(-60).map(m => {
+    const d = ymd(new Date(m.ts)), sep = d!==day ? `<div class="day">${d===t?'Heute':esc(fmtDate(d))}</div>` : ''; day = d;
+    if(m.role==='dex') return `${sep}<div class="msg me">${m.thumb?`<img src="${esc(m.thumb)}" alt="Foto vom Essen">`:''}${m.text?`<div>${esc(m.text).replace(/\n/g,'<br>')}</div>`:''}</div>`;
+    return `${sep}<div class="msg${m.fehler?' err':''}">${md(m.text)}${chatDone(m)}${m.fehler?`<div><button class="btn sm" data-act="chatretry" data-id="${esc(m.id)}">Nochmal versuchen</button></div>`:''}</div>`;
+  }).join('');
+  return `<h1 class="vh">Essen</h1><section class="eat-bar">
+    <div class="eat-top"><div><span class="big num">${nf(Math.abs(rest),0)}</span><span class="u">kcal ${rest<0?'über Ziel':'offen'}</span></div><div><span class="big num">${nf(Math.max(0,pr),0)}</span><span class="u">g Protein offen</span></div></div>
+    <div class="eat-bars"><div class="bar" role="img" aria-label="${nf(s.kcal,0)} von ${nf(g.kcal,0)} kcal"><i style="width:${Math.min(100,s.kcal/g.kcal*100)}%;background:var(--fg)"></i></div><div class="bar" role="img" aria-label="${nf(s.p,0)} von ${nf(g.protein,0)} g Protein"><i style="width:${Math.min(100,s.p/g.protein*100)}%;background:var(--str)"></i></div></div>
+    <div class="faint num" style="font-size:.78rem">${nf(s.kcal,0)} von ${nf(g.kcal,0)} kcal · ${nf(s.p,0)} von ${nf(g.protein,0)} g${g.label?` · ${esc(g.label==='Ruhetag'?g.label:g.label+'er Tag')}`:''}</div>
+    <div class="eat-tabs">${tab('schnell','Schnell')}${tab('liste','Gegessen', n||'')}${tab('gewicht','Gewicht', kg?nf(kg,1):'')}</div>${eatPanel()}</section>
+  <div class="chat">${msgs || `<div class="msg"><p><b>Schreib einfach, was du gegessen hast.</b> Ich schätze die Werte und trage sie ein. Fotos, dein Gewicht und Fragen gehen auch.</p></div><div class="sugg">${['Rührei-Wrap mit Schmelzkäse gegessen','Was passt heute noch rein?','Shake mit fettarmer Milch'].map(x => `<button data-act="chatsugg" data-v="${esc(x)}">${esc(x)}</button>`).join('')}</div>`}
+  ${offen.length ? (window.coachStore.status.pending && !navigator.onLine ? '<div class="msg wait">Wird gesendet, sobald du Internet hast.</div>' : S.essen.fehlt ? `<div class="msg err"><p>${esc(S.essen.fehlt)}</p><div><button class="btn sm" data-act="chatkick">Nochmal versuchen</button></div></div>` : seit > 180 ? '<div class="msg wait"><p>Das dauert länger als sonst.</p><div><button class="btn sm" data-act="chatkick">Nochmal anstoßen</button></div></div>' : '<div class="msg wait" role="status"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span> Claude antwortet, meist in unter einer Minute</div>') : ''}</div>`;
+}
+/* Eingabezeile liegt außerhalb der Ansicht, damit Aktualisierungen nicht in den Text greifen. */
+function chatRahmen(unten){
+  const an = S.view==='essen' && S.dbState==='ok';
+  document.body.classList.toggle('chat-on', an); $('#composer').hidden = !an;
+  const f = S.essen.foto; $('#cmp-foto').hidden = !f; $('#cmp-foto').innerHTML = f ? `<img src="${esc(f.thumb)}" alt="Angehängtes Foto"><button type="button" class="btn sm" data-act="chatfotoweg">Foto entfernen</button>` : '';
+  $('#cmp-send').disabled = S.essen.sendet;
+  if(!an) return;
+  const l = S.chat.at(-1); if(l && document.visibilityState==='visible') try{ localStorage.setItem('coach-chat-seen', l.ts); }catch{}
+  if(unten && S.chat.length){ S.essen.ende = false; window.scrollTo(0, document.documentElement.scrollHeight); }
+}
+function chatHoehe(){ const el = $('#cmp-text'); el.style.height = 'auto'; el.style.height = Math.min(140, el.scrollHeight+2)+'px'; }
+async function chatFoto(file){
+  try{
+    const bmp = await createImageBitmap(file), jpg = (max, q) => { const z = Math.min(1, max/Math.max(bmp.width, bmp.height)), c = document.createElement('canvas'); c.width = Math.round(bmp.width*z); c.height = Math.round(bmp.height*z); c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', q); };
+    S.essen.foto = {b64:jpg(1280,.8).split(',')[1], thumb:jpg(240,.6)}; chatRahmen(false);
+  }catch(e){ toast('Das Foto lässt sich nicht lesen. Versuch ein anderes.'); }
+}
+async function chatSend(){
+  const el = $('#cmp-text'), text = el.value.trim(), foto = S.essen.foto;
+  if((!text && !foto) || S.essen.sendet || !guardWrite()) return;
+  if(foto && !navigator.onLine){ toast('Für Fotos brauchst du Internet.'); return; }
+  S.essen.sendet = true; $('#cmp-send').disabled = true;
+  try{
+    const sha = foto ? await window.coachStore.uploadFoto(foto.b64) : null;
+    await S.db.doc('chat/'+uid('u')).set({ts:nowIso(), role:'dex', text, ...(sha?{foto:sha, thumb:foto.thumb}:{})});
+    el.value = ''; S.essen.foto = null; S.essen.panel = null; S.essen.ende = true; S.essen.fehlt = null; chatHoehe();
+    window.coachStore.sync().then(() => chatKick());
+  }catch(e){ toast(errText(e)); }
+  finally{ S.essen.sendet = false; render(); }
+}
+/* Weckt den Antwort-Dienst. Er bleibt nach einer Antwort kurz wach (wach_bis), dann ist kein neuer Start nötig. */
+async function chatKick(hart){
+  const wach = Math.max(S.essen.kick + 125e3, Date.parse(S.chat.filter(m => m.wach_bis).at(-1)?.wach_bis || 0) || 0);
+  if((!hart && Date.now() < wach) || !navigator.onLine || S.dbState!=='ok') return;
+  S.essen.kick = Date.now();
+  try{ await window.coachStore.startChat(); S.essen.fehlt = null; }
+  catch(e){ S.essen.kick = 0; S.essen.fehlt = e.status===403 ? 'Dein Zugangsschlüssel darf den Chat nicht starten. Er braucht „Actions: Read and write“.' : e.status===404 ? 'Der Chat ist im Repo noch nicht eingerichtet.' : null; schedule(); }
+}
+setInterval(() => {
+  if(S.dbState!=='ok' || document.visibilityState!=='visible' || !navigator.onLine) return;
+  const o = chatOffen(); if(!o.length) return;
+  const alt = Date.now()-Date.parse(o[0].ts); if(alt > 864e5) return;
+  if(alt < 6e5) window.coachStore.sync();
+  if(alt > 5e4 && Date.now()-S.essen.kick > 9e4 && !S.essen.fehlt && !window.coachStore.status.pending) chatKick(true);
+  if(S.view==='essen') schedule();
+}, 5000);
+$('#composer').addEventListener('submit', ev => { ev.preventDefault(); chatSend(); });
+$('#cmp-text').addEventListener('input', chatHoehe);
+$('#cmp-text').addEventListener('focus', () => { document.body.classList.add('tippt'); chatKick(); });
+$('#cmp-text').addEventListener('blur', () => setTimeout(() => document.body.classList.remove('tippt'), 120));
+$('#cmp-text').addEventListener('keydown', ev => { if(ev.key==='Enter' && !ev.shiftKey && !ev.isComposing){ ev.preventDefault(); chatSend(); } });
+$('#cmp-file').addEventListener('change', ev => { const f = ev.target.files[0]; ev.target.value = ''; if(f) chatFoto(f); });
+if(window.visualViewport) for(const e of ['resize','scroll']) visualViewport.addEventListener(e, () => document.documentElement.style.setProperty('--kb', Math.max(0, Math.round(innerHeight - visualViewport.height - visualViewport.offsetTop))+'px'));
 
 /* ---------- Strategie ---------- */
 function vSwim(){
@@ -1027,8 +1147,15 @@ document.addEventListener('click', async ev => {
     case 'task': await toggleTask(+el.dataset.i, el.checked); break;
     case 'nutday': { const v = +el.dataset.v; const cur = S.nut.day || today(); S.nut.day = v===0 ? today() : addDays(cur, v); if(S.nut.day > today()) S.nut.day = today(); render(); break; }
     case 'nutadd': await nutAdd(); break;
-    case 'nutdt': { const d = S.nut.day || today(), v = el.dataset.v; await nutWrite(d, x => { if(v) x.day_type = v; else delete x.day_type; }, v ? 'Trainingstag gesetzt' : 'Wieder automatisch'); break; }
+    case 'nutdt': { const d = S.nut.day || today(), v = el.dataset.v; await nutEdit(d, v ? {merge:{day_type:v}} : {unset:['day_type']}, v ? 'Trainingstag gesetzt' : 'Wieder automatisch'); break; }
     case 'nutdel': await nutDel(el.dataset.id); break;
+    case 'eatdel': await nutDel(el.dataset.id, el.dataset.d); break;
+    case 'eatpanel': S.essen.panel = S.essen.panel===el.dataset.v ? null : el.dataset.v; render(); if(S.essen.panel){ window.scrollTo(0,0); if(S.essen.panel==='gewicht') $('#eat-kg').focus(); } break;
+    case 'eatquick': { const m = eatFrequent()[+el.dataset.i]; if(m){ const {name,kcal,p,c,f,note} = m; S.essen.panel = null; await nutEdit(today(), {push:{meals:[{id:uid('m'), name, kcal, p:p||0, c:c||0, f:f||0, time:clock(), src:'manuell', ts:nowIso(), ...(note?{note}:{})}]}}, `Eingetragen: ${name}`); } break; }
+    case 'chatsugg': $('#cmp-text').value = el.dataset.v; chatHoehe(); $('#cmp-text').focus(); break;
+    case 'chatfotoweg': S.essen.foto = null; chatRahmen(false); break;
+    case 'chatkick': S.essen.fehlt = null; await chatKick(true); render(); break;
+    case 'chatretry': S.essen.ende = true; await S.db.doc('chat/'+el.dataset.id).delete(); window.coachStore.sync().then(() => chatKick(true)); render(); break;
     case 'nutweight': await nutWeight(); break;
     case 'gostr': S.krSel = el.dataset.id; S.open = null; if(location.hash==='#kraft') render(); else location.hash = '#kraft'; break;
   }
@@ -1221,7 +1348,7 @@ document.addEventListener('pointermove', ev => { if(tip.hidden) return; const w 
 document.addEventListener('pointerout', ev => { if(ev.target.closest?.('[data-tip]') && !ev.relatedTarget?.closest?.('[data-tip]')) tip.hidden = true; });
 
 /* ---------- Routing ---------- */
-function route(){ const h = location.hash.replace('#',''); S.view = VIEWS.some(v => v[0]===h) ? h : (S.view || 'uebersicht'); if(!h) S.view = 'uebersicht'; S.open = null; S.more = false; render(); window.scrollTo(0,0); }
+function route(){ const h = location.hash.replace('#',''); S.view = VIEWS.some(v => v[0]===h) ? h : (S.view || 'uebersicht'); if(!h) S.view = 'uebersicht'; S.open = null; S.more = false; S.essen.ende = S.view==='essen'; render(); if(S.view!=='essen') window.scrollTo(0,0); }
 window.addEventListener('hashchange', route);
 
 /* ---------- Start ---------- */
@@ -1242,6 +1369,7 @@ function attach(){
   sub('feedback', snp => { S.feedback = new Map(snp.docs.map(d => [d.id, d.data()])); });
   sub('nutrition', snp => { S.nutrition = new Map(snp.docs.map(d => [d.id, d.data()])); });
   sub('body', snp => { S.body = new Map(snp.docs.map(d => [d.id, d.data()])); });
+  sub('chat', snp => { S.chat = snp.docs.map(d => ({...d.data(), id:d.id})).filter(m => m.ts).sort((a,b) => a.ts<b.ts?-1:1); });
   sub('changelog', snp => { S.changes = snp.docs.map(d => ({...d.data(), id:d.id})); });
   render();
 }

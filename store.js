@@ -69,7 +69,15 @@ function merge(a, b) {
   for (const [k, v] of Object.entries(b)) out[k] = plain(v) && plain(out[k]) ? merge(out[k], v) : v;
   return out;
 }
-const applyOp = (cur, op) => (op.op === 'set' ? op.data : op.op === 'delete' ? undefined : cur === undefined ? undefined : merge(cur, op.data));
+/** Ändert nur einzelne Einträge, damit sich Chat und Schnelleintrag nicht gegenseitig überschreiben. */
+function edit(cur, d) {
+  const out = merge({ ...(d.base || {}), ...(cur || {}) }, d.merge || {});
+  for (const k of d.unset || []) delete out[k];
+  for (const [k, ids] of Object.entries(d.pull || {})) out[k] = (out[k] || []).filter((x) => !ids.includes(x.id));
+  for (const [k, items] of Object.entries(d.push || {})) { const have = new Set((out[k] || []).map((x) => x.id)); out[k] = [...(out[k] || []), ...items.filter((x) => !have.has(x.id))]; }
+  return out;
+}
+const applyOp = (cur, op) => (op.op === 'edit' ? edit(cur, op.data) : op.op === 'set' ? op.data : op.op === 'delete' ? undefined : cur === undefined ? undefined : merge(cur, op.data));
 function rebuild() {
   view = new Map([...docs].map(([p, d]) => [p, d.data]));
   for (const op of outbox) { const n = applyOp(view.get(op.path), op); if (n === undefined) view.delete(op.path); else view.set(op.path, n); }
@@ -239,7 +247,7 @@ function collDocs(col) {
   for (const [p, d] of view) if (colOf(p) === col) out.push({ id: p.slice(col.length + 1), data: d });
   return (col === 'garmin' ? garminDocs(out) : out).sort((a, b) => (a.id < b.id ? -1 : 1));
 }
-const docRef = (path) => ({ id: path.split('/').pop(), path, set: (d) => write('set', path, d), update: (d) => write('update', path, d), delete: () => write('delete', path) });
+const docRef = (path) => ({ id: path.split('/').pop(), path, set: (d) => write('set', path, d), update: (d) => write('update', path, d), edit: (d) => write('edit', path, d), delete: () => write('delete', path) });
 const db = {
   doc: docRef,
   collection: (col) => ({
@@ -293,6 +301,10 @@ window.coachStore = {
     docs = new Map(); view = new Map(); outbox = []; head = liveHead = null; live = {}; ready = false;
     await tx('kv', 'readwrite', (s) => s.clear()).catch(() => {}); await tx('outbox', 'readwrite', (s) => s.clear()).catch(() => {});
   },
+  /** Legt ein Foto im privaten Repo ab, ohne den Verlauf aufzublähen, und liefert seine Kennung. */
+  async uploadFoto(b64) { return (await api(`${REPO}/git/blobs`, { method: 'POST', body: { content: b64, encoding: 'base64' } })).sha; },
+  /** Weckt den Antwort-Dienst des Essen-Chats. */
+  startChat() { return api(`${REPO}/actions/workflows/${C.chat}/dispatches`, { method: 'POST', body: { ref: 'main' } }); },
   /** Startet einen frischen Garmin-Abruf in GitHub und wartet auf das Ergebnis. */
   async fetchGarmin() {
     await pullLive();

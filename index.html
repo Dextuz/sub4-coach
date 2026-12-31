@@ -30,6 +30,12 @@
   </aside>
   <main class="main" id="main"><div class="wrap" id="view"></div></main>
 </div>
+<form id="composer" class="composer" hidden>
+  <div class="cmp-foto" id="cmp-foto" hidden></div>
+  <label class="cmp-b" aria-label="Foto anhängen"><input type="file" id="cmp-file" accept="image/jpeg,image/png,image/webp"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5h3.2L9 6h6l1.8 2.5H20V19H4z"/><circle cx="12" cy="13.4" r="3.3"/></svg></label>
+  <textarea id="cmp-text" rows="1" placeholder="Was hast du gegessen?" enterkeyhint="send" aria-label="Nachricht"></textarea>
+  <button class="cmp-b pri" id="cmp-send" aria-label="Senden"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5.5M6 11l6-6 6 6"/></svg></button>
+</form>
 <nav class="tabbar" id="tabbar" aria-label="Hauptbereiche"></nav>
 <div id="more"></div>
 <div id="overlay"></div>
