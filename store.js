@@ -30,15 +30,26 @@ const openDb = () => new Promise((ok) => {
     r.onerror = r.onblocked = () => ok(null);
   } catch { ok(null); }
 });
-function tx(store, mode, fn) {
+function tx(store, mode, fn, opt) {
   return new Promise((ok, no) => {
     if (!idb) return ok(undefined);
-    const t = idb.transaction(store, mode), req = fn(t.objectStore(store));
+    const t = idb.transaction(store, mode, opt), req = fn(t.objectStore(store));
     t.oncomplete = () => ok(req?.result);
     t.onerror = t.onabort = () => no(t.error || new Error('Speicher auf dem Gerät nicht verfügbar'));
   });
 }
 let memKey = 0;
+/* Der Schlüssel liegt doppelt: iOS schreibt localStorage verzögert auf die Platte und kann ihn beim schnellen Schließen verlieren. */
+async function saveToken(t) {
+  try { localStorage.setItem(TOKEN_KEY, t); } catch {}
+  await tx('kv', 'readwrite', (s) => s.put(t, 'token'), { durability: 'strict' }).catch(() => {});
+}
+async function loadToken() {
+  const kept = await tx('kv', 'readonly', (s) => s.get('token')).catch(() => null);
+  const t = token || kept || null;
+  if (t && (t !== kept || t !== token)) await saveToken(t);
+  token = t;
+}
 const saveCache = () => tx('kv', 'readwrite', (s) => s.put({ docs: [...docs], head, live, liveHead, lastPull: status.lastPull }, 'cache')).catch(() => {});
 async function loadCache() {
   const c = await tx('kv', 'readonly', (s) => s.get('cache')).catch(() => null);
@@ -127,7 +138,7 @@ async function pullLive() {
   return true;
 }
 
-let running = null, again = false;
+let running = null, again = false, retryT = 0;
 /** Ein Durchlauf nach dem anderen: übertragen, dann neu laden. */
 function sync() {
   if (!token) return Promise.resolve();
@@ -147,6 +158,8 @@ function sync() {
       } while (again);
       setStatus({ state: 'ok', error: null });
     } catch (e) {
+      // Kam währenddessen ein neuer Auftrag (z. B. Internet wieder da), sofort noch einmal, sonst gleich wieder versuchen.
+      clearTimeout(retryT); if (e.status !== 401) retryT = setTimeout(sync, again ? 300 : 15000);
       const state = e.status === 0 ? 'offline' : e.status === 401 ? 'auth' : 'fehler';
       setStatus({ state, error: e.status === 401 ? 'Der Zugangsschlüssel ist abgelaufen oder ungültig.' : e.message });
     } finally { running = null; }
@@ -246,9 +259,9 @@ window.coachStore = {
   onStatus(f) { statusListeners.add(f); },
   configured: () => !!token,
   sync,
+  /** Öffnet den Speicher und liefert, ob dieses Gerät schon verbunden ist. */
+  async open() { idb = await openDb(); await loadToken(); return !!token; },
   async start() {
-    idb = await openDb();
-    if (!token) return;
     await loadCache(); rebuild(); emit(); setStatus({});
     sync();
   },
@@ -271,12 +284,12 @@ window.coachStore = {
       if (e.status === 403) throw new Error('Dem Schlüssel fehlt das Schreibrecht. Stell „Contents“ auf „Read and write“.');
       throw e;
     }
-    localStorage.setItem(TOKEN_KEY, t);
+    await saveToken(t);
     navigator.storage?.persist?.().catch(() => {});
     await sync();
   },
   async signOut() {
-    token = null; localStorage.removeItem(TOKEN_KEY);
+    token = null; try { localStorage.removeItem(TOKEN_KEY); } catch {}
     docs = new Map(); view = new Map(); outbox = []; head = liveHead = null; live = {}; ready = false;
     await tx('kv', 'readwrite', (s) => s.clear()).catch(() => {}); await tx('outbox', 'readwrite', (s) => s.clear()).catch(() => {});
   },

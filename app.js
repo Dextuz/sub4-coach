@@ -1018,8 +1018,8 @@ document.addEventListener('click', async ev => {
     case 'scale': S.drafts['cq|'+el.dataset.k] = el.dataset.v; render(); break;
     case 'savecheck': await saveCheck(); break;
     case 'appupdate': S.update?.postMessage('weiter'); break;
-    case 'connect': await connect(); break;
     case 'syncnow': await window.coachStore.sync(); toast(window.coachStore.status.state==='ok' ? 'Alles aktuell' : (window.coachStore.status.error || 'Nicht erreichbar')); render(); break;
+    case 'setuphere': S.setupHere = true; render(); break;
     case 'newkey': S.newKey = !S.newKey; render(); break;
     case 'signout': await signOut(); break;
     case 'garmin': await garminImport(); break;
@@ -1037,6 +1037,7 @@ document.addEventListener('keydown', ev => {
   if(ev.key==='Escape' && S.open){ S.open = null; renderOverlay(); }
   if((ev.key==='Enter'||ev.key===' ') && ev.target.matches('[data-open][role=button]')){ ev.preventDefault(); S.open = {id:ev.target.dataset.open}; renderOverlay(); }
 });
+document.addEventListener('submit', ev => { ev.preventDefault(); if(ev.target.id==='key-form' && !S.busy.connect) connect(); });
 document.addEventListener('input', ev => { const k = ev.target.dataset?.draft; if(k) S.drafts[k] = ev.target.value; });
 document.addEventListener('change', ev => {
   const el = ev.target; const k = el.dataset?.draft; if(k) S.drafts[k] = el.value;
@@ -1156,14 +1157,26 @@ function keyForm(){
       <div class="step"><div class="k">1 · Seite öffnen</div><div><a href="${esc(u)}" target="_blank" rel="noopener">Schlüssel bei GitHub erstellen</a>. Name, Laufzeit und Rechte sind schon ausgefüllt.</div></div>
       <div class="step"><div class="k">2 · Repo wählen</div><div>Bei „Repository access“ auf <b>Only select repositories</b> tippen und <b>${esc(C.repo)}</b> auswählen.</div></div>
       <div class="step"><div class="k">3 · Erstellen</div><div>Ganz unten <b>Generate token</b> antippen und den Schlüssel kopieren.</div></div>
-      <div class="step main"><div class="k">4 · Einfügen</div><div class="stack"><input type="password" id="key-in" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_…" aria-label="Zugangsschlüssel"><div><button class="btn pri" data-act="connect" ${S.busy.connect?'disabled':''}>${S.busy.connect?'Wird geprüft …':'Verbinden'}</button></div>${S.connectErr?`<div class="note bad">${esc(S.connectErr)}</div>`:''}</div></div>
+      <div class="step main"><div class="k">4 · Einfügen</div><form class="stack" id="key-form"><input type="text" name="username" autocomplete="username" value="Sub-4 Coach" readonly tabindex="-1" aria-hidden="true" class="ghost"><input type="password" id="key-in" name="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" placeholder="github_pat_…" aria-label="Zugangsschlüssel"><div><button class="btn pri" id="key-go" ${S.busy.connect?'disabled':''}>${S.busy.connect?'Wird geprüft …':'Verbinden'}</button></div>${S.connectErr?`<div class="note bad">${esc(S.connectErr)}</div>`:''}</form></div>
     </div>
-    <p class="faint" style="font-size:.82rem">Der Schlüssel bleibt auf diesem Gerät und gilt nur für dieses eine Repo. Schick ihn niemandem.</p>`;
+    <p class="faint" style="font-size:.82rem">Der Schlüssel bleibt auf diesem Gerät und gilt nur für dieses eine Repo. Schick ihn niemandem. Bietet iOS an, ihn in „Passwörter“ zu sichern, sag ja.</p>`;
 }
+const isApp = () => navigator.standalone===true || matchMedia('(display-mode: standalone)').matches;
+const isIos = () => /iPhone|iPad/.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
 function vSetup(){
-  const web = !(navigator.standalone || matchMedia('(display-mode: standalone)').matches), ios = /iPhone|iPad/.test(navigator.userAgent);
-  return `<div class="head"><div><div class="eyebrow">Einrichtung</div><h1>App verbinden</h1><div class="sub">Einmal pro Gerät, dauert etwa zwei Minuten.</div></div></div>
-  ${web && ios ? `<section class="card stack"><h3>Zuerst auf den Home-Bildschirm</h3><p>In Safari auf <b>Teilen</b> tippen, dann <b>Zum Home-Bildschirm</b>. Öffne danach das neue Symbol und mach dort weiter: Die App auf dem Home-Bildschirm hat einen eigenen Speicher.</p></section>` : ''}
+  const head = sub => `<div class="head"><div><div class="eyebrow">Einrichtung</div><h1>App verbinden</h1><div class="sub">${sub}</div></div></div>`;
+  if(isIos() && !isApp() && !S.setupHere) return `${head('Du bist gerade in Safari, nicht in der App.')}
+  <section class="card stack"><h3>Zuerst auf den Home-Bildschirm</h3>
+    <div class="steps">
+      <div class="step"><div class="k">1 · Teilen</div><div>In Safari auf <b>Teilen</b> tippen (Quadrat mit Pfeil nach oben, eventuell hinter •••).</div></div>
+      <div class="step"><div class="k">2 · Hinzufügen</div><div><b>Zum Home-Bildschirm</b> wählen, den Schalter <b>Als Web-App öffnen</b> anlassen und hinzufügen.</div></div>
+      <div class="step main"><div class="k">3 · App öffnen</div><div>Safari schließen und das neue Symbol <b>Sub-4</b> antippen. Dort den Schlüssel einmal eintragen, dann bleibt er gespeichert.</div></div>
+    </div>
+    <div class="note" style="font-size:.88rem">Du hast das Symbol schon und landest trotzdem hier? Dann lösch es und füg es neu hinzu, mit eingeschaltetem „Als Web-App öffnen“.</div>
+  </section>
+  <div><button class="btn sm" data-act="setuphere">Trotzdem hier in Safari verbinden</button></div>`;
+  return `${head('Einmal pro Gerät, dauert etwa zwei Minuten.')}
+  ${isIos() && !isApp() ? `<div class="note warn">In einem privaten Tab vergisst Safari den Schlüssel, sobald du ihn schließt.</div>` : ''}
   <section class="card stack"><h3>Zugangsschlüssel</h3>${keyForm()}</section>`;
 }
 function vSettings(){
@@ -1174,11 +1187,11 @@ function vSettings(){
     <section class="card stack"><h3>Garmin</h3><p>${sn.live_at ? `Stand: ${esc(fmtTs(sn.live_at))}` : 'Noch keine Daten'}</p><p class="muted" style="font-size:.88rem">GitHub holt die Daten tagsüber alle 30 Minuten.</p>${S.garminMsg ? `<div class="note ${esc(S.garminMsg.l)}">${esc(S.garminMsg.t)}</div>` : ''}<div><button class="btn" data-act="garmin" ${S.busy.garmin?'disabled':''}>${S.busy.garmin?'Läuft, etwa eine Minute …':'Garmin jetzt abrufen'}</button></div></section>
   </div>
   <section class="card stack"><h3>Zugangsschlüssel</h3>${S.newKey ? keyForm() : '<p class="muted" style="font-size:.88rem">Er läuft nach einem Jahr ab. Dann hier einen neuen eintragen.</p>'}<div class="row"><button class="btn sm" data-act="newkey">${S.newKey?'Abbrechen':'Neuen Schlüssel eintragen'}</button><button class="btn sm" data-act="signout">Dieses Gerät abmelden</button></div></section>
-  <p class="faint" style="font-size:.8rem">Version ${esc(C.version)}</p>`;
+  <p class="faint" style="font-size:.8rem">Version ${esc(C.version)} · ${isApp() ? 'läuft als App' : 'läuft im Browser'}</p>`;
 }
 async function connect(){
   const v = $('#key-in')?.value; S.busy.connect = true; S.connectErr = null;
-  const b = $('[data-act="connect"]'); if(b){ b.disabled = true; b.textContent = 'Wird geprüft …'; }
+  const b = $('#key-go'); if(b){ b.disabled = true; b.textContent = 'Wird geprüft …'; }
   try{ await window.coachStore.connect(v); S.newKey = false; S.busy.connect = false; if(S.dbState!=='ok') attach(); location.hash = '#uebersicht'; toast('Verbunden'); }
   catch(e){ S.connectErr = e.message; }
   finally{ S.busy.connect = false; render(); }
@@ -1205,7 +1218,7 @@ async function boot(){
   const h = location.hash.replace('#',''); if(VIEWS.some(v => v[0]===h)) S.view = h;
   render();
   window.coachStore.onStatus(() => { if(S.dbState==='ok') schedule(); });
-  if(!window.coachStore.configured()){ await window.coachStore.start(); S.dbState = 'none'; render(); return; }
+  if(!(await window.coachStore.open())){ S.dbState = 'none'; render(); return; }
   attach(); await window.coachStore.start();
 }
 function attach(){
@@ -1225,7 +1238,7 @@ function attach(){
 if('serviceWorker' in navigator && location.protocol==='https:' || location.hostname==='localhost'){
   const hadOld = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register('sw.js').then(reg => {
-    const check = w => { if(w && w.state==='installed' && navigator.serviceWorker.controller){ S.update = w; schedule(); } };
+    const check = w => { if(w && w.state==='installed' && navigator.serviceWorker.controller){ if(S.dbState==='none') w.postMessage('weiter'); else { S.update = w; schedule(); } } };
     check(reg.waiting); reg.addEventListener('updatefound', () => { const w = reg.installing; w?.addEventListener('statechange', () => check(w)); });
     document.addEventListener('visibilitychange', () => { if(document.visibilityState==='visible') reg.update().catch(()=>{}); });
   }).catch(()=>{});
