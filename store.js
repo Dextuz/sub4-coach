@@ -233,7 +233,7 @@ function garminDocs(base) {
     ...snap, as_of: L.stand, live_at: L.abgerufen, stored_as_of: snap.as_of || null,
     hrv: r.hrv?.length ? { weekly_avg: r.hrv[0].weekly_avg, status: r.hrv[0].status, daily: r.hrv.slice(0, 7).map((h) => ({ date: h.date, ms: h.ms, weekly_avg: h.weekly_avg })) } : snap.hrv,
     sleep: m.schlaf_h ? { avg_h: m.schlaf_h, score: m.schlaf_score ?? null } : snap.sleep,
-    last_night: r.letzte_nacht || null, rhr: d0.ruhepuls ?? m.ruhepuls ?? snap.rhr ?? null, stress_avg_7d: m.stress ?? snap.stress_avg_7d ?? null,
+    last_night: r.letzte_nacht || null, nights: (r.schlaf || []).slice(0, 14).map((n) => ({ date: n.date, h: n.h, score: n.score, von: n.eingeschlafen, bis: n.aufgestanden })), rhr: d0.ruhepuls ?? m.ruhepuls ?? snap.rhr ?? null, stress_avg_7d: m.stress ?? snap.stress_avg_7d ?? null,
     body_battery: d0.body_battery ? { now: d0.body_battery.jetzt, max: d0.body_battery.max, charged: d0.body_battery.geladen, drained: d0.body_battery.verbraucht } : snap.body_battery,
     vo2_run: f.vo2max_lauf?.[0]?.wert ?? snap.vo2_run ?? null, vo2_bike: f.vo2max_rad?.[0]?.wert ?? snap.vo2_bike ?? null,
     lthr: f.hf_zonen?.[0]?.lactateThresholdHeartRateUsed ?? snap.lthr ?? null, load: L.load || null, live_errors: L.fehler || null,
