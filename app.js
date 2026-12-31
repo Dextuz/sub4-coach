@@ -177,7 +177,7 @@ function sessionLi(s){
   return `<div class="li clickable sport-${esc(s.sport)}" data-open="${esc(s.id)}" role="button" tabindex="0">
     <div class="when">${parse(s.date).getDate()}<small>${WD[wday(s.date)]}</small></div>
     <div class="t"><b>${esc(s.title)}</b><span>${sportTag(s.sport)} · ${fmtMin(s.duration_min)}${s.distance_km?` · ${s.sport==='swim'?Math.round(s.distance_km*1000).toLocaleString('de-DE')+' m':nf(s.distance_km,1)+' km'}`:''}${s.time?` · ${esc(s.time)}`:''}</span></div>
-    <div class="row">${prioTag(s.priority)}${statusPill(s.status)}</div>
+    <div class="row">${prioTag(s.priority)}${s.status==='geplant'?'':statusPill(s.status)}</div>
   </div>`;
 }
 function targetsHtml(t){
@@ -356,48 +356,60 @@ function strengthLogger(s){
 }
 
 /* ---------- Ansichten ---------- */
+const isRuhe = s => /^Ruhetag/.test(s.title||'');
+const kurzMin = m => `${Math.floor(m/60)}:${pad(Math.round(m)%60)}`;
+/** Ganz oben: was heute dran ist */
+function heuteBlock(t){
+  const ss = sessOn(t).filter(s => s.sport!=='rest'), offen = ss.filter(s => s.status==='geplant' && !isRuhe(s)), fertig = ss.filter(isDone), ruhe = ss.find(s => isRuhe(s) && !isDone(s));
+  const row = (s, ok) => `<button class="now-r sport-${esc(s.sport)}" data-open="${esc(s.id)}"><span class="${ok?'ck':'dot s'}">${ok?'✓':''}</span><b>${esc(s.title.replace(/^Ruhetag · /,'').split(' · ')[0])}</b><span class="num">${ok ? fmtMin(doneMin(s)) : [s.time, fmtMin(s.duration_min)].filter(Boolean).map(esc).join(', ')}</span></button>`;
+  const bericht = meta('coach')?.today?.date===t ? `<a class="btn" href="#heute">Tagesreport</a>` : `<a class="btn" href="#heute">Tagescheck</a>`;
+  if(offen.length){
+    const s = offen[0], [titel, ...rest] = s.title.split(' · '), g = s.targets || {}, ziel = [/\d/.test(g.hr||'') && `Puls ${g.hr}`, g.pace, g.swim, s.sport==='bike' && g.power].filter(Boolean).slice(0,2);
+    return `<section class="now sport-${esc(s.sport)}"><div class="now-k"><span class="dot s"></span>Heute${s.time?` um ${esc(s.time)}`:''}${s.priority==='key'?' <span class="badge-key">KEY</span>':''}</div><h2>${esc(titel)}</h2>
+      <p class="muted">${[rest.join(' · '), titel.includes(' min') ? '' : fmtMin(s.duration_min), ...ziel].filter(Boolean).map(esc).join(', ')}</p>
+      <div class="row">${s.sport==='strength' ? `<button class="btn pri" data-act="gostr" data-id="${esc(s.id)}">Training starten</button>` : `<button class="btn pri" data-open="${esc(s.id)}">Training ansehen</button>`}${bericht}</div>
+      ${offen.length>1 || fertig.length ? `<div class="now-l">${offen.slice(1).map(x => row(x)).join('')}${fertig.map(x => row(x,true)).join('')}</div>` : ''}</section>`;
+  }
+  if(fertig.length) return `<section class="now"><h2>Für heute erledigt</h2><div class="now-l">${fertig.map(x => row(x,true)).join('')}</div><div class="row">${bericht}</div></section>`;
+  return `<section class="now"><h2>Heute ist Ruhetag</h2>${ruhe ? `<div class="now-l">${row(ruhe)}</div>` : '<p class="muted">Spaziergang oder etwas Mobility sind erlaubt.</p>'}<div class="row">${bericht}</div></section>`;
+}
+function wocheBlock(t){
+  const ws = weekStart(t), w = weekStats(ws), un = unlinkedActs();
+  const tage = [...Array(7)].map((_,i) => { const d = addDays(ws,i), ss = sessOn(d).filter(s => s.sport!=='rest'); return {d, i, done:ss.filter(isDone).reduce((a,s) => a+doneMin(s),0) + un.filter(a => actDate(a)===d && CORE.includes(a.sport)).reduce((a,x) => a+(x.dur||0),0), plan:d>=t ? ss.filter(s => s.status==='geplant').reduce((a,s) => a+(s.duration_min||0),0) : 0}; });
+  return `<section class="card stack" style="gap:10px"><div class="card-head"><h3>Diese Woche</h3><span class="num"><b>${nf(w.done/60,1)}</b> <span class="muted">von ${nf(w.plan/60,1)} h</span></span></div>
+    ${relief('wochen','Diese Woche als Gelände: jeder Hügel ein Training. Grau dahinter die vier Wochen davor.')}
+    <div class="tage">${tage.map(x => `<button data-act="tag" data-v="${x.d}" class="${x.d===t?'an':''}" aria-label="${esc(fmtDate(x.d,true))}"><span>${WD[x.i]}</span><b class="num${x.done?'':' plan'}">${x.done ? kurzMin(x.done) : x.plan ? kurzMin(x.plan) : '–'}</b></button>`).join('')}</div>
+    <div class="arten">${CORE.map(k => `<div class="sport-${k}"><span><span class="dot s"></span>${sp(k)}</span><span class="num"><b>${nf(w.by[k].done/60,1)}</b> <span class="faint">/ ${nf(w.by[k].plan/60,1)} h</span></span></div>`).join('')}</div>
+  </section>`;
+}
+function erholungBlock(){
+  const sn = snap() || {}, ln = sn.last_night, bb = sn.body_battery, h = sn.hrv?.daily?.[0], n = sn.hrv?.normal, sc = ln?.score ?? (sn.sleep?.score ? Math.round(sn.sleep.score) : null), tief = h && n && h.ms < n[0];
+  const z = (l,v,p,c,s) => `<div><span class="l">${l}</span><span class="n">${v}</span><div class="bar" aria-hidden="true"><i style="width:${Math.round(Math.max(0,Math.min(1,p||0))*100)}%;--c:${c}"></i></div><span class="s">${s}</span></div>`;
+  return `<section class="card stack"><div class="card-head"><h3>Erholung</h3></div><a class="tri" href="#regeneration">
+    ${z('Schlaf', sc ?? '–', sc/100, 'var(--swim)', ln?.h ? fmtMin(ln.h*60) : 'noch kein Wert')}
+    ${z('Energie', bb?.now ?? '–', bb?.now/100, 'var(--good)', 'von 100')}
+    ${z('HRV', h?.ms ?? '–', n ? (h?.ms-n[0]+20)/(n[1]-n[0]+40) : (h?.ms||0)/100, tief?'var(--warn)':'var(--good)', n ? `normal ${n[0]}–${n[1]}` : 'ms')}
+  </a></section>`;
+}
 function vOverview(){
   if(!loadedAll()) return waitBlock('Übersicht');
-  const t = today(), race = meta('race') || {}, plan = meta('plan') || {}, coach = meta('coach') || {}, sn = snap() || {};
-  const ph = phaseFor(t);
-  const ws = weekStart(t), w = weekStats(ws);
-  const next = sessionsArr().filter(s => s.date >= t && s.status==='geplant' && s.sport!=='rest').slice(0,6);
-  const tgt = race.splits_target || {};
-  const tot = Object.values(tgt).reduce((a,b)=>a+b,0) || 1;
-  const days = race.date ? diffDays(t, race.date) : null;
-  const r28 = rangeStats(addDays(t,-27), t), p28 = rangeStats(addDays(t,-55), addDays(t,-28));
-  const prof = meta('profile') || {};
-  const tasks = (coach.tasks||[]);
-  const todays = sessOn(t).filter(s => s.sport!=='rest');
-  const ln = sn.last_night, bb = sn.body_battery, ct = coach.today?.date===t ? coach.today : null, sc = ln?.score ?? (sn.sleep?.score ? Math.round(sn.sleep.score) : null);
-  const tri = (href,l,n,p,c,s) => `<a href="${href}"><span class="l">${l}</span><span class="n">${n}</span><div class="bar" aria-hidden="true"><i style="width:${Math.round(Math.max(0,Math.min(1,p||0))*100)}%;--c:${c}"></i></div><span class="s">${s}</span></a>`;
+  const t = today(), next = sessionsArr().filter(s => s.date > t && s.status==='geplant' && s.sport!=='rest' && !isRuhe(s)).slice(0,3);
   return `<h1 class="vh">Übersicht</h1>
   <div class="start-h"><span>${esc(fmtDate(t,true))}</span><a href="#einstellungen" aria-label="Einstellungen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.5h9M18 7.5h2M4 16.5h2M11 16.5h9"/><circle cx="15.5" cy="7.5" r="2.4"/><circle cx="8.5" cy="16.5" r="2.4"/></svg></a></div>
-  <div class="tri">
-    ${tri('#kalender','Woche',`${nf(w.done/60,1)}<small>h</small>`, w.plan ? w.done/w.plan : 0,'var(--fg)',`von ${nf(w.plan/60,1)} h`)}
-    ${tri('#regeneration','Schlaf', sc ?? '–', sc/100,'var(--swim)', ln?.h ? fmtMin(ln.h*60) : 'Uhr noch nicht synchron')}
-    ${tri('#regeneration','Energie', bb?.now ?? '–', bb?.now/100,'var(--good)', sn.hrv?.daily?.[0]?.ms ? `HRV ${sn.hrv.daily[0].ms} ms` : 'Body Battery')}
-  </div>
-  <div>${relief('wochen','Trainingsgelände: Jede Linie ist eine Woche, jeder Hügel ein Training.')}<p class="cap">Jede Linie eine Woche, jeder Hügel ein Training</p></div>
-  <section class="stack">
-    ${ct ? `<p class="lead">${esc(String(ct.headline||'').replace(/[\p{Extended_Pictographic}\uFE0F]/gu,'').replace(/\s{2,}/g,' ').replace(/[\s·–-]+$/,'').trim())}</p><p class="muted">${esc(ct.recommendation||'')}</p>` : `<p class="lead">${todays.length ? (todays.every(isDone) ? 'Alles erledigt für heute.' : `Heute: ${esc(todays.filter(s => !isDone(s)).map(s => s.title).join(', '))}`) : 'Heute ist kein Training geplant.'}</p>`}
-    <div class="list">${todays.map(sessionLi).join('')}</div>
-    <div><a class="btn" href="#heute">Heute im Detail</a></div>
-  </section>
-  <section class="card stack">
-    <div class="card-head"><h3>Diese Woche <span class="muted" style="font-family:var(--f-body);font-size:.85rem;font-weight:400">KW ${isoWeek(ws)} · ${esc(fmtDate(ws))} – ${esc(fmtDate(addDays(ws,6)))}</span></h3><span class="muted num" style="font-size:.88rem">${w.nDone}/${w.nPlan} geplante Einheiten${w.ung?` · ${w.ung} ungeplant`:''}</span></div>
-    <div class="grid g4">
-      ${CORE.map(k => `<div class="kpi sport-${k}"><span class="l row" style="gap:6px"><span class="dot s"></span>${sp(k)}</span><span class="num" style="font-weight:600">${fmtH(w.by[k].done)} <span class="muted" style="font-weight:400">/ ${fmtH(w.by[k].plan)}</span></span><div class="bar">${w.by[k].plan||w.by[k].done ? `<i style="width:${Math.min(100, (w.by[k].done/Math.max(w.by[k].plan,w.by[k].done,1))*100)}%;--c:var(--sc)"></i>` : ''}</div></div>`).join('')}
-    </div>
-  </section>
-  <div class="grid g2">
-    <section class="card stack"><div class="card-head"><h3>Nächste Einheiten</h3><a href="#kalender" class="muted" style="font-size:.85rem">Kalender</a></div><div class="list">${next.length ? next.map(sessionLi).join('') : `<div class="muted">Keine geplanten Einheiten. Neuer Block folgt im Chat.</div>`}</div></section>
-    <section class="card stack"><div class="card-head"><h3>Vom Coach</h3>${coach.as_of?`<span class="muted" style="font-size:.82rem">Stand ${esc(fmtTs(coach.as_of))}</span>`:''}</div>
+  <div class="start-g"><div>${heuteBlock(t)}${wocheBlock(t)}</div><div>${erholungBlock()}
+  <section class="card stack" style="gap:4px"><div class="card-head"><h3>Als Nächstes</h3><a href="#kalender" class="muted" style="font-size:.88rem">Kalender</a></div><div class="list">${next.length ? next.map(sessionLi).join('') : `<div class="muted">Keine geplanten Einheiten. Neuer Block folgt im Chat.</div>`}</div></section></div></div>`;
+}
+/* Diese Blöcke standen früher auf der Startseite und liegen jetzt dort, wo man sie sucht. */
+function coachCard(){
+  const coach = meta('coach') || {}, tasks = coach.tasks || [];
+  return `<section class="card stack"><div class="card-head"><h3>Vom Coach</h3>${coach.as_of?`<span class="muted" style="font-size:.82rem">Stand ${esc(fmtTs(coach.as_of))}</span>`:''}</div>
       ${tasks.length ? `<div class="stack" style="gap:6px">${tasks.map((x,i) => `<label class="row" style="gap:10px;align-items:flex-start;cursor:pointer;flex-wrap:nowrap"><input type="checkbox" id="task-${i}" data-act="task" data-i="${i}" ${x.done?'checked':''} style="margin-top:4px;min-height:auto"><span style="${x.done?'text-decoration:line-through;color:var(--muted)':''}">${esc(x.text)}</span></label>`).join('')}</div>` : ''}
       ${(coach.hints||[]).map(h => `<div class="note ${esc(h.level||'')}" style="font-size:.9rem">${esc(h.text)}</div>`).join('')}
-    </section>
-  </div>  <div>
-    <section class="card bib">
+    </section>`;
+}
+function zielCard(){
+  const t = today(), race = meta('race') || {}, ph = phaseFor(t), tgt = race.splits_target || {}, tot = Object.values(tgt).reduce((a,b)=>a+b,0) || 1, days = race.date ? diffDays(t, race.date) : null;
+  return `<section class="card bib">
       <h3 class="vh">Ziel</h3>
       <div class="bib-top" aria-hidden="true">${[['swim','swim'],['t1','rest'],['bike','bike'],['t2','rest'],['run','run']].map(([k,c]) => `<i style="width:${(tgt[k]||0)/tot*100}%;--c:var(--${c})"></i>`).join('')}</div>
       <div class="bib-body">
@@ -409,21 +421,23 @@ function vOverview(){
         <div class="muted" style="font-size:.88rem">1,9 km · 90 km · 21,1 km${race.milestone ? ` · Etappenziel <b style="color:var(--fg)">${esc(race.milestone)}</b>` : ''}${meta('forecast')?.realistic ? ` · Prognose heute <b style="color:var(--fg)">${esc(meta('forecast').realistic.range_txt)}</b> ${src('c')}` : ''}</div>
         ${ph ? `<div class="row between" style="font-size:.88rem"><span>Phase: <b>${esc(ph.name)}</b> · ${esc(ph.focus)}</span><span class="muted">bis ${esc(fmtDate(ph.end))}</span></div>` : ''}
       </div>
-    </section>
-  </div>
-  <div class="grid g6">
+    </section>`;
+}
+function kennzahlen(){
+  const sn = snap() || {}, prof = meta('profile') || {};
+  return `<div class="grid g6">
     ${kpiTile('FTP', sn.ftp ? `${sn.ftp}<small>W</small>` : '–', sn.ftp && prof.weight_kg ? `${nf(sn.ftp/prof.weight_kg,2)} W/kg · Rampentest ${esc(sn.ftp_date?fmtDate(sn.ftp_date):'')}` : '', 'g')}
     ${kpiTile('HM-Prognose', sn.race_predictions?.half_marathon?.time || '–', sn.stored_as_of ? `Garmin-Schätzung vom ${fmtDate(sn.stored_as_of)}` : 'Garmin-Schätzung', 'g')}
     ${kpiTile('Schwimmen', sn.swim_pace_moving || '–', '/100 m in Bewegung', 'c')}
     ${kpiTile('Umfang 7 Tage', sn.load ? `${nf(sn.load.minuten_7_tage/60,1)}<small>h</small>` : '–', sn.load ? `Schnitt 4 Wochen: ${fmtH(sn.load.minuten_wochenschnitt_28_tage)}` : '', 'c')}
-  </div>
-  <div class="grid g2">
-    <section class="card stack"><div class="card-head"><h3>Wochenumfang</h3></div>${volumeChart(10, 3)}</section>
-    <section class="card stack"><div class="card-head"><h3>Letzte 4 Wochen</h3><span class="muted" style="font-size:.82rem">vs. 4 Wochen davor</span></div>
+  </div>`;
+}
+function vierWochen(){
+  const t = today(), coach = meta('coach') || {}, r28 = rangeStats(addDays(t,-27), t), p28 = rangeStats(addDays(t,-55), addDays(t,-28));
+  return `<section class="card stack"><div class="card-head"><h3>Letzte 4 Wochen</h3><span class="muted" style="font-size:.82rem">vs. 4 Wochen davor</span></div>
       <div class="list">${['run','bike','swim','strength'].map(k => { const a = r28[k], b = p28[k]; const val = k==='swim' ? `${nf(a.km,1)} km` : k==='strength' ? `${a.n} Einheiten` : `${nf(a.km,0)} km`; const prev = k==='swim' ? `${nf(b.km,1)} km` : k==='strength' ? `${b.n}` : `${nf(b.km,0)} km`; const d = k==='strength' ? a.n-b.n : a.km-b.km; return `<div class="li sport-${k}"><span class="dot s"></span><div class="t"><b>${sp(k)}: ${val}</b><span>${a.n} Einheiten · ${fmtH(a.min)} · vorher ${prev}</span></div><span class="num" style="color:${d>0?'var(--fg)':'var(--muted)'}">${d>0?'+':''}${k==='strength'?d:nf(d, k==='swim'?1:0)}</span></div>`; }).join('')}</div>
       ${(coach.progress||[]).length ? `<div class="stack" style="gap:6px">${coach.progress.map(p => `<div class="note good" style="font-size:.88rem">${esc(p)}</div>`).join('')}</div>` : ''}
-    </section>
-  </div>`;
+    </section>`;
 }
 function kpiTile(l, v, sub, k){ return `<div class="card kpi"><span class="l row between"><span>${esc(l)}</span>${src(k)}</span><span class="v">${v}</span><span class="l">${esc(sub||'')}</span></div>`; }
 function hrvStatus(s){ return ({BALANCED:'ausgeglichen',UNBALANCED:'unausgeglichen',LOW:'niedrig',POOR:'schlecht'}[s] || s); }
@@ -499,6 +513,7 @@ function vToday(){
     ${fb.pain==='deutlich' ? `<div class="note bad">Deutliche Beschwerden: Heute keine intensive oder lange Belastung in der betroffenen Region. Schreib mir im Chat, wo es wehtut, dann passe ich den Plan an. Bei starken oder anhaltenden Schmerzen ärztlich abklären lassen.</div>` : ''}
     ${fb.coach?.text ? `<div class="stack"><div class="row between"><span class="eyebrow">KI-Einschätzung</span><span class="row" style="gap:6px">${src('k','KI · automatisch')}<span class="muted" style="font-size:.8rem">${esc(fmtTs(fb.coach.ts))}</span></span></div><div class="coach-text">${mdLite(fb.coach.text)}</div><div class="faint" style="font-size:.8rem">Vorschlag ohne Planänderung. Änderungen am Plan übernehme ich, wenn du sie im Chat bestätigst.</div></div>` : ''}
   </section>
+  ${coachCard()}
   <div class="stack" style="gap:14px">${ss.length ? ss.map(s => sessionCard(s, {full:true})).join('') : `<div class="empty">Heute ist nichts geplant. Ruhetag.</div>`}</div>`;
 }
 function scaleField(k, label, val, ends){
@@ -612,6 +627,8 @@ function vAnalysis(){
   const easyOver = runs.filter(a => a.hr > (meta('plan')?.zones?.run?.easy_cap || 155)).length;
   return `<div class="head"><div><div class="eyebrow">Entwicklung & Trends</div><h1>Leistungsanalyse</h1></div></div>
   <section class="card stack"><div class="card-head"><h3>Trainingsumfang pro Woche</h3>${src('g')}</div>${volumeChart(17, 4)}</section>
+  ${kennzahlen()}
+  ${vierWochen()}
   <div class="grid g2">
     <section class="card stack sport-run"><div class="card-head"><h3>Laufökonomie</h3>${src('c')}</div><p class="muted" style="font-size:.86rem">Meter pro Herzschlag bei Läufen ≥ 20 min. Steigt der Wert bei gleicher Intensität, läufst du ökonomischer.</p>${lineChart(runs.map(a => ({x:actDate(a), y:a.km*1000/a.dur/a.hr, tip:`${fmtDate(actDate(a))} · ${nf(a.km,1)} km\n${a.pace}/km bei Ø ${a.hr} bpm\n${nf(a.km*1000/a.dur/a.hr,2)} m/Schlag`})), {color:'var(--run)', dig:2, yLabel:'m pro Herzschlag'})}</section>
     <section class="card stack sport-bike"><div class="card-head"><h3>Rad-Effizienz</h3>${src('c')}</div><p class="muted" style="font-size:.86rem">Normalized Power ÷ Ø-Herzfrequenz (Zwift, ≥ 45 min, ohne Tests). Höher = mehr Watt pro Herzschlag.</p>${lineChart(rides.map(a => ({x:actDate(a), y:a.np/a.hr, tip:`${fmtDate(actDate(a))} · ${esc(a.name)}\nNP ${a.np} W bei Ø ${a.hr} bpm\nEF ${nf(a.np/a.hr,2)}`})), {color:'var(--bike)', dig:2, yLabel:'NP ÷ HF'})}</section>
@@ -987,6 +1004,7 @@ function vForecast(){
   const max = Math.max(...rows.map(r => Object.values(r[1]).reduce((a,b)=>a+b,0)));
   const keys = [['swim','Schwimmen','swim'],['t1','T1','t'],['bike','Rad','bike'],['t2','T2','t'],['run','Laufen','run']];
   return `<div class="head"><div><div class="eyebrow">IRONMAN 70.3 · 1,9 / 90 / 21,1 km</div><h1>Wettkampfprognose</h1><div class="sub">Stand ${esc(fmtDate(f.as_of,true))} · ${esc(f.course || '')}</div></div>${src('c','berechnet')}</div>
+  ${zielCard()}
   ${f.next_race ? `<section class="card stack sport-run"><div class="card-head"><h3 class="row" style="gap:8px"><span class="dot s"></span>${esc(f.next_race.name)}</h3><span class="muted" style="font-size:.88rem">${esc(fmtDate(f.next_race.date,true))}${diffDays(today(), f.next_race.date)>=0?` · noch ${diffDays(today(), f.next_race.date)} Tage`:''}</span></div>
     <div class="grid g3"><div class="kpi"><span class="v num">${esc(f.next_race.range_txt)}</span><span class="l">realistische Spanne heute</span></div><div class="kpi"><span class="v num">${esc(f.next_race.target_txt)}</span><span class="l">Ziel · ${esc(f.next_race.pace_txt)}</span></div><div class="kpi"><span class="v num">${esc(f.next_race.garmin_txt)}</span><span class="l">Garmin-Prognose, ausgeruht</span></div></div>
     <p>${esc(f.next_race.verdict)}</p><div class="stack" style="gap:6px">${(f.next_race.rules||[]).map(x => `<div class="note" style="font-size:.88rem">${esc(x)}</div>`).join('')}</div></section>` : ''}
@@ -1148,9 +1166,10 @@ function reliefRows(k){
     const N = (snap()?.nights||[]).filter(n => n.von && n.bis).slice(0,14).reverse();
     return {labels:[['22 Uhr',2/16],['2 Uhr',6/16],['6 Uhr',10/16],['10 Uhr',14/16]], rows:N.map((n,i) => { const a = m(n.von), b = m(n.bis), s = (n.score??50)/100, e = .018; return {y:x => s*s*1.25/(1+Math.exp(-(x-a)/e*2))/(1+Math.exp((x-b)/e*2))*(1-.1*(((x-(a+b)/2)/((b-a)/2))**2)), col:x => ({rgb:RGB[i===N.length-1?'swim':'strength'], k:Math.min(1,1.3/(1+Math.exp(-(x-a)/e*2))/(1+Math.exp((x-b)/e*2)))})}; })};
   }
-  const n = 18, W = weekHills(n), now = new Date(), nx = (wday(today())+now.getHours()/24+now.getMinutes()/1440)/7;
+  const n = 5, W = weekHills(n), now = new Date(), nx = (wday(today())+now.getHours()/24+now.getMinutes()/1440)/7;
   const mk = L => ({y:x => L.reduce((s,h) => s+h.h*bump(x,h.c,h.w), 0), col:x => { let r = 0, g = 0, b = 0, w = 0; for(const h of L){ const q = h.h*bump(x,h.c,h.w*1.25); r += h.rgb[0]*q; g += h.rgb[1]*q; b += h.rgb[2]*q; w += q; } return w > .001 ? {rgb:[r/w,g/w,b/w], k:Math.min(1,w*3.2)} : {rgb:RGB.base, k:0}; }});
-  return {labels:WD.map((d,i) => [d,(i+.5)/7,i===wday(today())]), rows:W.map(w => mk(w.done)), plan:mk(W[n-1].plan), now:nx};
+  const grau = m => ({y:x => .85*Math.tanh(m.y(x)), col:x => { const c = m.col(x); return {rgb:c.rgb, k:c.k*.16}; }});
+  return {labels:[], rows:W.map((w,i) => i===n-1 ? mk(w.done) : grau(mk(w.done))), plan:mk(W[n-1].plan), now:nx};
 }
 let reliefT0 = 0;
 function paintReliefs(){
@@ -1165,7 +1184,7 @@ function paintRelief(f, t){
   const R = f._r || (f._r = reliefRows(f.dataset.rel)), n = R.rows.length, g = cv.getContext('2d'), N = Math.round(W/1.6);
   if(cv.width !== Math.round(W*D)){ cv.width = Math.round(W*D); cv.height = Math.round(H*D); }
   g.setTransform(D,0,0,D,0,0); g.clearRect(0,0,W,H); g.lineJoin = 'round';
-  const yF = H-44, hMax = Math.min(96, H*.34), yB = hMax*.72+10;
+  const eng = !R.labels.length, yF = H-(eng?12:44), hMax = Math.min(96, H*(eng?.48:.34)), yB = hMax*(eng?.62:.72)+10;
   const geo = i => { const q = n<2 ? 1 : i/(n-1), s = .7+.24*q; return {q, s, y0:yB+(yF-yB)*Math.pow(q,1.12), X:x => W/2+(x-.5)*W*s+(1-q)*W*.035, h:hMax*s}; };
   const tint = (c,q,front) => { const k = c.k, b = RGB.base, a = front ? 1 : .34+.5*q; const m = i => Math.round(b[i]+(c.rgb[i]-b[i])*k); return `rgba(${m(0)},${m(1)},${m(2)},${(a*(front?.55+.45*k:.4+.6*k)).toFixed(3)})`; };
   const line = (row, G, x0, x1, grow) => { const p = []; const m = Math.max(2, Math.round(N*(x1-x0))); for(let j = 0; j <= m; j++){ const x = x0+(x1-x0)*j/m; p.push([G.X(x), G.y0-row.y(x)*G.h*grow]); } return p; };
@@ -1189,8 +1208,8 @@ function paintRelief(f, t){
   g.font = '500 11.5px Inter, system-ui, sans-serif'; g.textAlign = 'center';
   for(const [l,x,an] of R.labels){ g.fillStyle = an ? '#F3F5F7' : '#77818C'; g.fillText(l, Math.max(26, Math.min(W-26, G.X(x))), G.y0+24); }
   if(R.now!=null && RAD.complete && RAD.naturalWidth){
-    const bw = 86, bh = bw*RAD.naturalHeight/RAD.naturalWidth, z = Math.max(0, Math.min(1, (t-.6)/.6)), fahrt = 1-Math.pow(1-z,3);
-    const x = Math.max(bw/2+6, Math.min(W-bw/2-6, G.X(R.now)))-(1-fahrt)*70; // rollt beim ersten Öffnen an seinen Platz
+    const bw = R.labels.length ? 86 : 66, bh = bw*RAD.naturalHeight/RAD.naturalWidth, z = Math.max(0, Math.min(1, (t-.6)/.6)), fahrt = 1-Math.pow(1-z,3);
+    const x = Math.max(bw/2+6, Math.min(W-bw/2-6, G.X(R.now)+bw/2-8))-(1-fahrt)*70; // fährt vorne an der Linie, damit der Hügel von heute sichtbar bleibt // rollt beim ersten Öffnen an seinen Platz
     g.globalAlpha = z; g.drawImage(RAD, x-bw/2, G.y0-bh+3, bw, bh); g.globalAlpha = 1;
   }
 }
@@ -1209,6 +1228,7 @@ document.addEventListener('click', async ev => {
   switch(act){
     case 'calmode': S.cal.mode = el.dataset.v; render(); break;
     case 'calnav': { const v = +el.dataset.v; const c = S.cal; if(v===0) c.anchor = today(); else c.anchor = c.mode==='day' ? addDays(c.anchor,v) : c.mode==='week' ? addDays(c.anchor,7*v) : ymd(new Date(parse(c.anchor).getFullYear(), parse(c.anchor).getMonth()+v, 1)); render(); break; }
+    case 'tag': S.cal.mode = 'day'; S.cal.anchor = el.dataset.v; location.hash = '#kalender'; break;
     case 'calday': S.cal.mode = 'day'; S.cal.anchor = el.dataset.v; render(); break;
     case 'quickdone': await quickDone(el.dataset.id); break;
     case 'openfinish': S.open = {id:el.dataset.id, finish:true}; renderOverlay(); break;

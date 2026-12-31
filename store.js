@@ -231,7 +231,7 @@ function garminDocs(base) {
   const r = L.recovery || {}, m = r.schnitt_7_tage || {}, d0 = r.tage?.[0] || {}, f = L.fitness || {};
   out.push({ id: 'snapshot', data: {
     ...snap, as_of: L.stand, live_at: L.abgerufen, stored_as_of: snap.as_of || null,
-    hrv: r.hrv?.length ? { weekly_avg: r.hrv[0].weekly_avg, status: r.hrv[0].status, daily: r.hrv.slice(0, 7).map((h) => ({ date: h.date, ms: h.ms, weekly_avg: h.weekly_avg })) } : snap.hrv,
+    hrv: r.hrv?.length ? { normal: r.hrv[0].normal_von ? [r.hrv[0].normal_von, r.hrv[0].normal_bis] : null, weekly_avg: r.hrv[0].weekly_avg, status: r.hrv[0].status, daily: r.hrv.slice(0, 7).map((h) => ({ date: h.date, ms: h.ms, weekly_avg: h.weekly_avg })) } : snap.hrv,
     sleep: m.schlaf_h ? { avg_h: m.schlaf_h, score: m.schlaf_score ?? null } : snap.sleep,
     last_night: r.letzte_nacht || null, nights: (r.schlaf || []).slice(0, 14).map((n) => ({ date: n.date, h: n.h, score: n.score, von: n.eingeschlafen, bis: n.aufgestanden })), rhr: d0.ruhepuls ?? m.ruhepuls ?? snap.rhr ?? null, stress_avg_7d: m.stress ?? snap.stress_avg_7d ?? null,
     body_battery: d0.body_battery ? { now: d0.body_battery.jetzt, max: d0.body_battery.max, charged: d0.body_battery.geladen, drained: d0.body_battery.verbraucht } : snap.body_battery,
