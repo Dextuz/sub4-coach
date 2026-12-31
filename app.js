@@ -1127,7 +1127,7 @@ function lineSvg(pts, o, W){
    Eine zweite, per CSS weichgezeichnete Fläche liefert das Leuchten. */
 const RGB = {swim:[56,182,255], bike:[255,178,36], run:[255,84,128], strength:[166,132,255], brick:[255,178,36], good:[75,227,160], base:[96,106,118]};
 const relief = (k, label) => `<figure class="relief" data-rel="${k}" role="img" aria-label="${esc(label)}"><canvas></canvas><canvas class="glow"></canvas></figure>`;
-const RAD = new Image(); RAD.src = 'icons/rad.svg'; RAD.onload = () => { if(S.view==='uebersicht' && S.dbState==='ok') paintReliefs(); };
+const RAD = new Image(); RAD.src = 'icons/renner-app.png'; RAD.onload = () => { if(S.view==='uebersicht' && S.dbState==='ok') paintReliefs(); };
 const bump = (x,c,w) => Math.exp(-(((x-c)/w)**2));
 /** Hügel einer Woche: Lage = Tag und Uhrzeit, Höhe und Breite = Dauer, Farbe = Sportart */
 function weekHills(n){
@@ -1189,7 +1189,7 @@ function paintRelief(f, t){
   g.font = '500 11.5px Inter, system-ui, sans-serif'; g.textAlign = 'center';
   for(const [l,x,an] of R.labels){ g.fillStyle = an ? '#F3F5F7' : '#77818C'; g.fillText(l, Math.max(26, Math.min(W-26, G.X(x))), G.y0+24); }
   if(R.now!=null && RAD.complete && RAD.naturalWidth){
-    const bw = 72, bh = bw*RAD.naturalHeight/RAD.naturalWidth, z = Math.max(0, Math.min(1, (t-.6)/.6)), fahrt = 1-Math.pow(1-z,3);
+    const bw = 86, bh = bw*RAD.naturalHeight/RAD.naturalWidth, z = Math.max(0, Math.min(1, (t-.6)/.6)), fahrt = 1-Math.pow(1-z,3);
     const x = Math.max(bw/2+6, Math.min(W-bw/2-6, G.X(R.now)))-(1-fahrt)*70; // rollt beim ersten Öffnen an seinen Platz
     g.globalAlpha = z; g.drawImage(RAD, x-bw/2, G.y0-bh+3, bw, bh); g.globalAlpha = 1;
   }

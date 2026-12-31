@@ -8,4 +8,4 @@ Nach Änderungen am Code `node version.mjs` ausführen und alles zusammen hochla
 
 ## Gestaltung
 
-Echtes Schwarz, keine Kästen, Licht kommt nur aus den Daten. Blau, Gelb, Pink und Violett gehören allein Schwimmen, Rad, Laufen und Kraft. Das Liniengelände auf „Start“ zeigt 18 Wochen (eine Linie = eine Woche, Höhe = Dauer), das unter „Regeneration“ die letzten Nächte. `icons/rad.svg` und die App-Symbole sind nach dem eigenen Rennrad gezeichnet.
+Echtes Schwarz, keine Kästen, Licht kommt nur aus den Daten. Blau, Gelb, Pink und Violett gehören allein Schwimmen, Rad, Laufen und Kraft. Das Liniengelände auf „Start“ zeigt 18 Wochen (eine Linie = eine Woche, Höhe = Dauer), das unter „Regeneration“ die letzten Nächte. `icons/renner-app.png` und die App-Symbole sind nach dem eigenen Rennrad gezeichnet.
