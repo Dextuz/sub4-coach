@@ -219,7 +219,7 @@ async function write(op, path, data) {
 }
 
 /* ---------- Garmin: Live-Daten über die gespeicherten legen ---------- */
-const toAct = (a) => ({ id: String(a.activity_id), name: a.name, sport: a.sport, type: a.type_key, date: a.date, dur: a.duration_min, km: a.distance_km || null, hr: a.hr_avg || null, hrmax: a.hr_max || null, pace: a.pace_min_km || null, cad: a.cadence_spm || null, pw: a.sport === 'bike' ? a.avg_power_w || null : null, np: a.sport === 'bike' ? a.normalized_power_w || null : null, te: a.aerobic_te ?? null, load: a.training_load ?? null });
+const toAct = (a) => ({ id: String(a.activity_id), name: a.name, sport: a.sport, type: a.type_key, date: a.date, dur: a.duration_min, km: a.distance_km || null, hr: a.hr_avg || null, hrmax: a.hr_max || null, pace: a.pace_min_km || null, cad: a.cadence_spm || null, pw: a.sport === 'bike' ? a.avg_power_w || null : null, np: a.sport === 'bike' ? a.normalized_power_w || null : null, te: a.aerobic_te ?? null, load: a.training_load ?? null, von: a.quelle || null, auch: a.auch || null });
 function garminDocs(base) {
   const L = live.latest;
   if (!L) return base;
@@ -236,7 +236,7 @@ function garminDocs(base) {
     last_night: r.letzte_nacht || null, nights: (r.schlaf || []).slice(0, 14).map((n) => ({ date: n.date, h: n.h, score: n.score, von: n.eingeschlafen, bis: n.aufgestanden })), rhr: d0.ruhepuls ?? m.ruhepuls ?? snap.rhr ?? null, stress_avg_7d: m.stress ?? snap.stress_avg_7d ?? null,
     body_battery: d0.body_battery ? { now: d0.body_battery.jetzt, max: d0.body_battery.max, charged: d0.body_battery.geladen, drained: d0.body_battery.verbraucht } : snap.body_battery,
     vo2_run: f.vo2max_lauf?.[0]?.wert ?? snap.vo2_run ?? null, vo2_bike: f.vo2max_rad?.[0]?.wert ?? snap.vo2_bike ?? null,
-    lthr: f.hf_zonen?.[0]?.lactateThresholdHeartRateUsed ?? snap.lthr ?? null, load: L.load || null, live_errors: L.fehler || null,
+    lthr: f.hf_zonen?.[0]?.lactateThresholdHeartRateUsed ?? snap.lthr ?? null, load: L.load || null, live_errors: L.fehler || null, igpsport: L.igpsport || null,
   } });
   return out;
 }

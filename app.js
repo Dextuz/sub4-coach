@@ -59,13 +59,16 @@ function errText(e){
 function acts(){
   const m = new Map();
   for(const [id,d] of S.garmin) if(id.startsWith('acts-')) for(const a of (d.items||[])) m.set(String(a.id), a);
+  for(const a of [...m.values()]) if(a.auch) m.delete(a.auch); // Fahrt vom iGPSPORT, die inzwischen über Garmin da ist
   return [...m.values()].sort((a,b) => a.date < b.date ? 1 : -1);
 }
 const snap = () => S.garmin.get('snapshot') || null;
 const sessionsArr = () => [...S.sessions.values()].sort((a,b) => (a.date+(a.time||'99')) < (b.date+(b.time||'99')) ? -1 : 1);
 const sessOn = d => sessionsArr().filter(s => s.date === d);
 function linkedIds(){ const set = new Set(); for(const s of S.sessions.values()) if(s.actual?.garmin_id) set.add(String(s.actual.garmin_id)); return set; }
-function unlinkedActs(){ const L = linkedIds(); return acts().filter(a => !L.has(String(a.id))); }
+/* „auch“: dieselbe Fahrt lag vorher schon vom iGPSPORT vor. Ist sie dort zugeordnet, zählt die Garmin-Fassung nicht noch einmal. */
+const isLinked = (L, a) => L.has(String(a.id)) || (a.auch && L.has(a.auch));
+function unlinkedActs(){ const L = linkedIds(); return acts().filter(a => !isLinked(L, a)); }
 const actDate = a => a.date.slice(0,10);
 const sportOfAct = a => a.sport;
 const isDone = s => s.status==='abgeschlossen' || s.status==='teilweise';
@@ -73,7 +76,7 @@ function sessMatchesSport(s, a){ if(s.sport==='brick') return a.sport==='bike'||
 function candidates(s){
   if(!s || s.source==='garmin' || s.actual?.garmin_id) return [];
   const L = linkedIds();
-  return acts().filter(a => actDate(a)===s.date && sessMatchesSport(s,a) && !L.has(String(a.id)));
+  return acts().filter(a => actDate(a)===s.date && sessMatchesSport(s,a) && !isLinked(L, a));
 }
 function plannedMin(s){ return s.source==='garmin' ? 0 : (s.duration_min||0); }
 function doneMin(s){ return isDone(s) ? (s.actual?.duration_min ?? 0) : 0; }
@@ -255,7 +258,7 @@ function sessionCard(s, opts={}){
     ${isStr && s.exercises ? (opts.full ? strengthLogger(s) : strengthSummary(s) + (S.view!=='kraft' || opts.noOpen ? `<div><button class="btn sm pri" data-act="gostr" data-id="${esc(s.id)}">Sätze protokollieren</button></div>` : '')) : ''}
     ${s.notes ? `<div class="note">${esc(s.notes)}</div>` : ''}
     ${s.source==='garmin' ? `<div class="note">Ungeplante Einheit, aus Garmin übernommen.</div>` : ''}
-    ${cand.map(a => `<div class="match"><div><span class="eyebrow">Garmin-Einheit gefunden</span><br><b>${esc(a.name)}</b> <span class="muted">· ${fmtMin(a.dur)}${a.km?` · ${nf(a.km, a.km<5?2:1)} km`:''}${a.hr?` · Ø ${a.hr} bpm`:''}${a.np?` · NP ${a.np} W`:''}${a.pace?` · ${esc(a.pace)}/km`:''}</span></div><button class="btn sm pri" data-act="link" data-id="${esc(s.id)}" data-gid="${esc(a.id)}">Übernehmen</button></div>`).join('')}
+    ${cand.map(a => `<div class="match"><div><span class="eyebrow">${a.von==='igpsport'?'iGPSPORT-Fahrt':'Garmin-Einheit'} gefunden</span><br><b>${esc(a.name)}</b> <span class="muted">· ${fmtMin(a.dur)}${a.km?` · ${nf(a.km, a.km<5?2:1)} km`:''}${a.hr?` · Ø ${a.hr} bpm`:''}${a.np?` · NP ${a.np} W`:''}${a.pace?` · ${esc(a.pace)}/km`:''}</span></div><button class="btn sm pri" data-act="link" data-id="${esc(s.id)}" data-gid="${esc(a.id)}">Übernehmen</button></div>`).join('')}
     ${isDone(s) && s.actual ? `<div class="stack"><div class="row between"><span class="eyebrow">Tatsächlich</span>${src(s.actual.source==='garmin'?'g':'m')}</div><div class="num">${esc(actualLine(s.actual))}</div></div>${compareHtml(s)}` : ''}
     ${s.feedback?.text ? `<div class="note">„${esc(s.feedback.text)}“ ${src('m')}</div>` : ''}
     ${canAct && !isStr ? actionsHtml(s) : ''}
@@ -476,7 +479,7 @@ function vCalendar(){
 function chip(s){
   return `<button class="chip sport-${esc(s.sport)} cs-${esc(s.status)}" data-open="${esc(s.id)}"><b>${isDone(s)?'<span class="ok">✓</span> ':''}${esc(s.title)}</b><span class="cm">${s.time?`<span>${esc(s.time)}</span>`:''}<span>${fmtMin(isDone(s)&&s.actual?.duration_min!=null ? s.actual.duration_min : s.duration_min)}</span>${s.priority==='key'?'<span class="badge-key">KEY</span>':''}${s.status!=='geplant'&&!isDone(s)?`<span>${esc(STATUS[s.status])}</span>`:''}</span></button>`;
 }
-function gchip(a){ return `<div class="chip g sport-${esc(a.sport)}" data-tip="${esc(a.name+'\n'+actLine(a)+'\nGarmin, keiner geplanten Einheit zugeordnet')}"><b>${esc(a.name)}</b><span class="cm"><span>${fmtMin(a.dur)}</span><span>Garmin</span></span></div>`; }
+function gchip(a){ return `<div class="chip g sport-${esc(a.sport)}" data-tip="${esc(a.name+'\n'+actLine(a)+'\n'+(a.von==='igpsport'?'iGPSPORT':'Garmin')+', keiner geplanten Einheit zugeordnet')}"><b>${esc(a.name)}</b><span class="cm"><span>${fmtMin(a.dur)}</span><span>Garmin</span></span></div>`; }
 function actLine(a){ const p = [fmtMin(a.dur)]; if(a.km) p.push(a.sport==='swim'?`${Math.round(a.km*1000)} m`:`${nf(a.km, a.km<5?2:1)} km`); if(a.hr) p.push(`Ø ${a.hr} bpm`); if(a.pace) p.push(`${a.pace}/km`); if(a.np) p.push(`NP ${a.np} W`); return p.join(' · '); }
 
 /* ---------- Heute ---------- */
@@ -600,7 +603,7 @@ function vHistory(){
   const h = S.hist, t = today();
   const from = h.range==='all' ? '0000' : addDays(t, -Number(h.range)+1);
   const sessByG = new Map(); for(const s of S.sessions.values()) if(s.actual?.garmin_id) sessByG.set(String(s.actual.garmin_id), s);
-  let rows = acts().filter(a => actDate(a) >= from && (h.sport==='all' || a.sport===h.sport)).map(a => ({date:actDate(a), sport:a.sport, name:a.name, dur:a.dur, km:a.km, hr:a.hr, perf:a.np?`NP ${a.np} W`:a.pw?`Ø ${a.pw} W`:a.pace?`${a.pace}/km`:a.sport==='swim'&&a.km?`${fmtClock(a.dur*60/(a.km*10))}/100 m*`:'', link:sessByG.get(String(a.id)), srcK:'g'}));
+  let rows = acts().filter(a => actDate(a) >= from && (h.sport==='all' || a.sport===h.sport)).map(a => ({date:actDate(a), sport:a.sport, name:a.name, dur:a.dur, km:a.km, hr:a.hr, perf:a.np?`NP ${a.np} W`:a.pw?`Ø ${a.pw} W`:a.pace?`${a.pace}/km`:a.sport==='swim'&&a.km?`${fmtClock(a.dur*60/(a.km*10))}/100 m*`:'', link:sessByG.get(String(a.id)) || sessByG.get(a.auch), srcK:'g', srcL:a.von==='igpsport'?'iGPSPORT':null}));
   for(const s of S.sessions.values()) if(isDone(s) && !s.actual?.garmin_id && s.source!=='garmin' && s.date>=from && (h.sport==='all'||s.sport===h.sport)) rows.push({date:s.date, sport:s.sport, name:s.title, dur:s.actual?.duration_min, km:s.actual?.distance_km, hr:s.actual?.hr_avg, perf:s.sport==='strength'?`${s.exercises?.reduce((a,e)=>a+(e.sets||[]).filter(x=>x.done).length,0)||0} Sätze`:'', link:s, srcK:'m'});
   rows.sort((a,b) => a.date < b.date ? 1 : -1);
   const tot = rows.reduce((a,r) => a + (r.dur||0), 0);
@@ -609,7 +612,7 @@ function vHistory(){
   <select id="h-range" data-act="hist" data-k="range" aria-label="Zeitraum">${[['30','30 Tage'],['90','90 Tage'],['180','180 Tage'],['all','Gesamt']].map(([k,l]) => `<option value="${k}" ${h.range===k?'selected':''}>${l}</option>`).join('')}</select></div></div>
   <div class="row muted" style="font-size:.88rem;gap:16px"><span><b class="num" style="color:var(--fg)">${rows.length}</b> Einheiten</span><span><b class="num" style="color:var(--fg)">${fmtH(tot)}</b> gesamt</span><span>${src('g')} Messwert · ${src('m')} manuell</span></div>
   ${rows.length ? `<div class="tbl-wrap"><table><thead><tr><th>Datum</th><th>Sport</th><th>Einheit</th><th class="r">Dauer</th><th class="r">Distanz</th><th class="r">Ø HF</th><th class="r">Pace/Leistung</th><th>Plan</th><th>Quelle</th></tr></thead><tbody>
-  ${rows.map(r => `<tr><td class="num">${esc(fmtDate(r.date))}</td><td>${sportTag(r.sport)}</td><td>${esc(r.name)}</td><td class="r num">${fmtMin(r.dur)}</td><td class="r num">${r.km ? (r.sport==='swim'?`${Math.round(r.km*1000)} m`:`${nf(r.km, r.km<5?2:1)} km`) : '–'}</td><td class="r num">${r.hr||'–'}</td><td class="r num">${esc(r.perf||'–')}</td><td>${r.link && r.link.source!=='garmin' ? `<a href="#" data-open="${esc(r.link.id)}">${esc(r.link.title)}</a>` : '<span class="faint">ungeplant</span>'}</td><td>${src(r.srcK)}</td></tr>`).join('')}
+  ${rows.map(r => `<tr><td class="num">${esc(fmtDate(r.date))}</td><td>${sportTag(r.sport)}</td><td>${esc(r.name)}</td><td class="r num">${fmtMin(r.dur)}</td><td class="r num">${r.km ? (r.sport==='swim'?`${Math.round(r.km*1000)} m`:`${nf(r.km, r.km<5?2:1)} km`) : '–'}</td><td class="r num">${r.hr||'–'}</td><td class="r num">${esc(r.perf||'–')}</td><td>${r.link && r.link.source!=='garmin' ? `<a href="#" data-open="${esc(r.link.id)}">${esc(r.link.title)}</a>` : '<span class="faint">ungeplant</span>'}</td><td>${src(r.srcK, r.srcL)}</td></tr>`).join('')}
   </tbody></table></div><p class="faint" style="font-size:.8rem">* Schwimmtempo inklusive Pausen am Beckenrand.</p>` : `<div class="empty">Keine Einheiten im gewählten Zeitraum.</div>`}`;
 }
 
@@ -1308,7 +1311,7 @@ async function linkGarmin(id, gid){
   const ratio = s.duration_min ? a.dur/s.duration_min : 1;
   const st = isDone(s) ? s.status : ratio >= 0.8 ? 'abgeschlossen' : 'teilweise';
   const actual = {...(s.actual||{}), garmin_id:String(a.id), source:'garmin', duration_min:a.dur, distance_km:a.km||null, hr_avg:a.hr||null, hr_max:a.hrmax||null, pace:a.pace||null, np:a.np||null, power_avg:a.pw||null, cadence:a.cad||null, name:a.name, linked_at:nowIso(), sport:a.sport};
-  if(await updSession(id, {status:st, actual}, `Garmin-Einheit „${a.name}“ zugeordnet`, {title:`${s.title}: Garmin zugeordnet`, before:'Geplant', after:`${STATUS[st]} · ${actLine(a)}`})) toast('Garmin-Daten übernommen');
+  if(await updSession(id, {status:st, actual}, `${a.von==='igpsport'?'iGPSPORT-Fahrt':'Garmin-Einheit'} „${a.name}“ zugeordnet`, {title:`${s.title}: Garmin zugeordnet`, before:'Geplant', after:`${STATUS[st]} · ${actLine(a)}`})) toast('Garmin-Daten übernommen');
 }
 function curSets(sid, ei){ const s = S.sessions.get(sid); return s ? JSON.parse(JSON.stringify(s.exercises)) : null; }
 async function toggleSet(sid, ei, si){
@@ -1381,7 +1384,7 @@ async function garminImport(){
   S.busy.garmin = true; S.garminMsg = null; render();
   try{
     const r = await window.coachStore.fetchGarmin();
-    S.garminMsg = {l:'good', t: r.added ? `${r.added} neue Aktivität${r.added>1?'en':''} geladen. Passt sie zu einer geplanten Einheit, erscheint dort „Übernehmen“.` : 'Abgerufen: keine neuen Aktivitäten. Fehlt etwas, synchronisiere erst die Uhr mit der Garmin-App.'};
+    S.garminMsg = {l:'good', t: r.added ? `${r.added} neue Aktivität${r.added>1?'en':''} geladen. Passt sie zu einer geplanten Einheit, erscheint dort „Übernehmen“.` : 'Abgerufen: keine neuen Aktivitäten. Fehlt etwas, synchronisiere erst die Uhr mit der Garmin-App'+(snap()?.igpsport?' oder den Radcomputer mit der iGPSPORT-App':'')+'.'};
   }catch(e){
     S.garminMsg = {l:'warn', t: e.status===403 ? 'Dein Zugangsschlüssel darf keinen Abruf starten. Er braucht „Actions: Read and write“. Der automatische Abruf läuft trotzdem weiter.' : e.message};
   }finally{ S.busy.garmin = false; render(); }
@@ -1422,12 +1425,16 @@ function vSetup(){
   ${isIos() && !isApp() ? `<div class="note warn">In einem privaten Tab vergisst Safari den Schlüssel, sobald du ihn schließt.</div>` : ''}
   <section class="card stack"><h3>Zugangsschlüssel</h3>${keyForm()}</section>`;
 }
+function igCard(g){
+  return `<section class="card stack"><h3>iGPSPORT</h3><p>${g.fehler ? 'Gerade nicht verbunden' : `Verbunden, zuletzt geprüft ${esc(fmtTs(g.geprueft))}`}</p>${g.fehler ? `<div class="note warn">${esc(g.fehler)}</div>` : ''}<p class="muted" style="font-size:.88rem">${g.neueste ? `Neueste Fahrt: ${esc(fmtDate(g.neueste.slice(0,10)))}, ${esc(g.neueste.slice(11,16))} Uhr.` : 'Keine Fahrt in den letzten 4 Wochen.'} Neue Fahrten kommen bei jedem Garmin-Abruf mit. Lief dieselbe Fahrt auch über die Uhr, zählt nur die von Garmin.</p></section>`;
+}
 function vSettings(){
   const C = window.COACH_CONFIG, sn = snap() || {}, st = window.coachStore.status;
   return `<div class="head"><div><div class="eyebrow">App</div><h1>Einstellungen</h1></div></div>
   <div class="grid g2">
     <section class="card stack"><h3>Plan und Protokolle</h3><p>${esc(syncText())}</p><p class="muted" style="font-size:.88rem">Gespeichert in deinem privaten Repo ${esc(C.owner)}/${esc(C.repo)}. Jede Änderung bleibt dort im Verlauf nachvollziehbar.</p>${st.error?`<div class="note warn">${esc(st.error)}</div>`:''}<div><button class="btn" data-act="syncnow">Jetzt abgleichen</button></div></section>
     <section class="card stack"><h3>Garmin</h3><p>${sn.live_at ? `Stand: ${esc(fmtTs(sn.live_at))}` : 'Noch keine Daten'}</p><p class="muted" style="font-size:.88rem">GitHub holt die Daten tagsüber regelmäßig. Sind sie beim Öffnen der App älter als 45 Minuten, holt sie die App selbst neu.</p>${S.garminMsg ? `<div class="note ${esc(S.garminMsg.l)}">${esc(S.garminMsg.t)}</div>` : ''}<div><button class="btn" data-act="garmin" ${S.busy.garmin?'disabled':''}>${S.busy.garmin?'Läuft, etwa eine Minute …':'Garmin jetzt abrufen'}</button></div></section>
+    ${sn.igpsport ? igCard(sn.igpsport) : ''}
   </div>
   <section class="card stack"><h3>Zugangsschlüssel</h3>${S.newKey ? keyForm() : '<p class="muted" style="font-size:.88rem">Er läuft nach einem Jahr ab. Dann hier einen neuen eintragen.</p>'}<div class="row"><button class="btn sm" data-act="newkey">${S.newKey?'Abbrechen':'Neuen Schlüssel eintragen'}</button><button class="btn sm" data-act="signout">Dieses Gerät abmelden</button></div></section>
   <p class="faint" style="font-size:.8rem">Version ${esc(C.version)} · ${isApp() ? 'läuft als App' : 'läuft im Browser'}</p>`;
