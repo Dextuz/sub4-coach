@@ -791,7 +791,8 @@ async function nutWeight(){
   const kg = num(draftVal(k+'kg','')), kfa = num(draftVal(k+'kfa',''));
   if(kg==null || kg < 40 || kg > 150){ toast('Bitte ein gültiges Gewicht in kg eintragen.'); return; }
   const ws = weekStart(today());
-  const doc = {week:ws, kg, kfa:kfa ?? null, measured:today(), source:'manuell', updated_at:nowIso()};
+  const cur = S.body.get('w-'+ws) || {};
+  const doc = {...cur, week:ws, kg, kfa:kfa ?? cur.kfa ?? null, measured:today(), source:'manuell', updated_at:nowIso()};
   try{ await enqueue('body/w-'+ws, () => S.db.doc('body/w-'+ws).set(doc)); delete S.drafts[k+'kg']; delete S.drafts[k+'kfa']; toast('Wochengewicht gespeichert'); }catch(e){ toast(errText(e)); }
 }
 
@@ -1132,6 +1133,17 @@ function startTimer(sec){
 $('#timer').addEventListener('click', () => { clearInterval(timerInt); $('#timer').hidden = true; });
 
 /* ---------- Garmin-Abruf (GitHub holt die Daten) ---------- */
+/* GitHub lässt geplante Läufe manchmal aus. Sind die Daten beim Öffnen älter als 45 min, holt die App sie selbst (höchstens alle 30 min). */
+async function garminAuto(){
+  const at = Date.parse(snap()?.live_at || ''), KEY = 'coach-garmin-auto';
+  let last = 0; try{ last = +localStorage.getItem(KEY) || 0; }catch{}
+  if(S.dbState!=='ok' || S.busy.garmin || !at || document.visibilityState!=='visible' || !navigator.onLine || window.coachStore.status.state!=='ok') return;
+  if(Date.now()-at < 45*6e4 || Date.now()-last < 30*6e4) return;
+  try{ localStorage.setItem(KEY, String(Date.now())); }catch{ return; }
+  S.busy.garmin = true; schedule();
+  try{ await window.coachStore.fetchGarmin(); }catch(e){ console.warn('Garmin-Abruf', e); }
+  S.busy.garmin = false; schedule();
+}
 async function garminImport(){
   if(S.busy.garmin) return;
   if(!navigator.onLine){ toast('Dafür brauchst du Internet.'); return; }
@@ -1184,7 +1196,7 @@ function vSettings(){
   return `<div class="head"><div><div class="eyebrow">App</div><h1>Einstellungen</h1></div></div>
   <div class="grid g2">
     <section class="card stack"><h3>Plan und Protokolle</h3><p>${esc(syncText())}</p><p class="muted" style="font-size:.88rem">Gespeichert in deinem privaten Repo ${esc(C.owner)}/${esc(C.repo)}. Jede Änderung bleibt dort im Verlauf nachvollziehbar.</p>${st.error?`<div class="note warn">${esc(st.error)}</div>`:''}<div><button class="btn" data-act="syncnow">Jetzt abgleichen</button></div></section>
-    <section class="card stack"><h3>Garmin</h3><p>${sn.live_at ? `Stand: ${esc(fmtTs(sn.live_at))}` : 'Noch keine Daten'}</p><p class="muted" style="font-size:.88rem">GitHub holt die Daten tagsüber alle 30 Minuten.</p>${S.garminMsg ? `<div class="note ${esc(S.garminMsg.l)}">${esc(S.garminMsg.t)}</div>` : ''}<div><button class="btn" data-act="garmin" ${S.busy.garmin?'disabled':''}>${S.busy.garmin?'Läuft, etwa eine Minute …':'Garmin jetzt abrufen'}</button></div></section>
+    <section class="card stack"><h3>Garmin</h3><p>${sn.live_at ? `Stand: ${esc(fmtTs(sn.live_at))}` : 'Noch keine Daten'}</p><p class="muted" style="font-size:.88rem">GitHub holt die Daten tagsüber regelmäßig. Sind sie beim Öffnen der App älter als 45 Minuten, holt sie die App selbst neu.</p>${S.garminMsg ? `<div class="note ${esc(S.garminMsg.l)}">${esc(S.garminMsg.t)}</div>` : ''}<div><button class="btn" data-act="garmin" ${S.busy.garmin?'disabled':''}>${S.busy.garmin?'Läuft, etwa eine Minute …':'Garmin jetzt abrufen'}</button></div></section>
   </div>
   <section class="card stack"><h3>Zugangsschlüssel</h3>${S.newKey ? keyForm() : '<p class="muted" style="font-size:.88rem">Er läuft nach einem Jahr ab. Dann hier einen neuen eintragen.</p>'}<div class="row"><button class="btn sm" data-act="newkey">${S.newKey?'Abbrechen':'Neuen Schlüssel eintragen'}</button><button class="btn sm" data-act="signout">Dieses Gerät abmelden</button></div></section>
   <p class="faint" style="font-size:.8rem">Version ${esc(C.version)} · ${isApp() ? 'läuft als App' : 'läuft im Browser'}</p>`;
@@ -1217,7 +1229,7 @@ async function boot(){
   S.cal.anchor = today();
   const h = location.hash.replace('#',''); if(VIEWS.some(v => v[0]===h)) S.view = h;
   render();
-  window.coachStore.onStatus(() => { if(S.dbState==='ok') schedule(); });
+  window.coachStore.onStatus(() => { if(S.dbState==='ok'){ schedule(); garminAuto(); } });
   if(!(await window.coachStore.open())){ S.dbState = 'none'; render(); return; }
   attach(); await window.coachStore.start();
 }
